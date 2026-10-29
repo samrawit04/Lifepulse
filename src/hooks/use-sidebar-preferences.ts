@@ -8,7 +8,6 @@ import {
   CheckSquare,
   Wallet,
   Music,
-  Archive,
 } from "lucide-react";
 
 export function PinterestIcon({ className }: { className?: string }) {
@@ -72,18 +71,6 @@ export const ALL_SIDEBAR_ITEMS: SidebarConfigItem[] = [
     label: "Music",
     description: "Built-in ambient soundscapes & music player",
     icon: Music,
-  },
-  {
-    to: "/pinterest",
-    label: "Pinterest",
-    description: "Visual moodboards & inspiration library",
-    icon: PinterestIcon,
-  },
-  {
-    to: "/archive",
-    label: "Archive",
-    description: "Archived notes, tasks and records",
-    icon: Archive,
   },
 ];
 
