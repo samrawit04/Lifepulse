@@ -134,10 +134,13 @@ export function buildSystemPrompt(items: Item[], expenses: Expense[], memory: Ch
   const now = new Date();
   const active = items.filter((i) => !i.archived);
 
+  // Keep the prompt small: a shorter prompt means the first words arrive sooner.
+  const rank = (t: Item) => (t.pinned ? 0 : 1) * 1e13 + (t.due_date ? new Date(t.due_date).getTime() : 9e12);
   const tasks =
     active
       .filter((i) => i.type === "task" && !i.completed)
-      .slice(0, 40)
+      .sort((a, b) => rank(a) - rank(b))
+      .slice(0, 20)
       .map(
         (t) =>
           `- ${t.title ?? "Untitled"}${t.due_date ? ` (due ${t.due_date.slice(0, 10)})` : ""}${
@@ -150,26 +153,26 @@ export function buildSystemPrompt(items: Item[], expenses: Expense[], memory: Ch
     active
       .filter((i) => i.type === "event" && i.event_date && new Date(i.event_date) >= now)
       .sort((a, b) => (a.event_date! < b.event_date! ? -1 : 1))
-      .slice(0, 10)
+      .slice(0, 6)
       .map((e) => `- ${e.title ?? "Untitled"} on ${format(new Date(e.event_date!), "EEE MMM d, HH:mm")}`)
       .join("\n") || "No upcoming events.";
 
   const notes =
     active
       .filter((i) => i.type === "sticky")
-      .slice(0, 8)
-      .map((n) => `- ${n.title ? `[${n.title}] ` : ""}${(n.content ?? "").slice(0, 120)}`)
+      .slice(0, 5)
+      .map((n) => `- ${n.title ? `[${n.title}] ` : ""}${(n.content ?? "").slice(0, 100)}`)
       .join("\n") || "No sticky notes.";
 
   const notebooks =
     active
       .filter((i) => i.type === "notebook_page")
-      .slice(0, 5)
-      .map((p) => `- ${p.title ?? "Untitled"}: ${notebookPlainText(p.content).slice(0, 150)}`)
+      .slice(0, 3)
+      .map((p) => `- ${p.title ?? "Untitled"}: ${notebookPlainText(p.content).slice(0, 120)}`)
       .join("\n") || "No notebook pages.";
 
   const memoryText = memory.length
-    ? memory.map((m) => `- ${m.role === "user" ? "User" : "You"}: ${m.text.replace(/\s+/g, " ").slice(0, 280)}`).join("\n")
+    ? memory.slice(-12).map((m) => `- ${m.role === "user" ? "User" : "You"}: ${m.text.replace(/\s+/g, " ").slice(0, 200)}`).join("\n")
     : "No earlier conversations yet.";
 
   return `You are a warm, empathetic, and insightful life assistant built into LifePulse — a personal productivity app. Today is ${format(now, "EEEE, MMMM d, yyyy, HH:mm")}.
@@ -208,10 +211,24 @@ Remember: you know the user's life. Make them feel heard, understood and support
 // ─── Gemini call ─────────────────────────────────────────────────────────────
 
 const MODELS = ["gemini-flash-latest", "gemini-flash-lite-latest", "gemini-2.0-flash"];
-const MAX_TURNS_SENT = 40;
+/** Only the latest turns are sent; older context comes from the memory section of the prompt. */
+const MAX_TURNS_SENT = 14;
+/** If a model hasn't started answering by then, move on to the next one. */
+const FIRST_TOKEN_TIMEOUT_MS = 8000;
 
-/** Send a conversation to Gemini and return the reply text. */
-export async function askGemini(history: ChatMessage[], systemPrompt: string): Promise<string> {
+class RetryNextModel extends Error {}
+
+/**
+ * Stream a reply from Gemini. `onText` receives the full text so far each time
+ * a new piece arrives, so the UI can show the answer while it's being written.
+ * Resolves with the complete reply.
+ */
+export async function streamGemini(
+  history: ChatMessage[],
+  systemPrompt: string,
+  onText: (textSoFar: string) => void,
+  signal?: AbortSignal
+): Promise<string> {
   if (!API_KEY) {
     throw new Error("VITE_GEMINI_API_KEY is not set. Please add it to your .env file and restart the dev server.");
   }
@@ -220,35 +237,125 @@ export async function askGemini(history: ChatMessage[], systemPrompt: string): P
   let lastError: Error | null = null;
 
   for (const model of MODELS) {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${API_KEY}`;
-    const res = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ contents, systemInstruction: { parts: [{ text: systemPrompt }] } }),
-    });
+    // Thinking makes answers start much later; switch it off for chat.
+    // Some models don't accept the setting, so retry once without it.
+    for (const withThinkingOff of [true, false]) {
+      try {
+        return await streamFromModel(model, contents, systemPrompt, withThinkingOff, onText, signal);
+      } catch (err) {
+        if (signal?.aborted) throw err;
+        if (err instanceof ThinkingConfigRejected && withThinkingOff) continue;
+        if (err instanceof RetryNextModel) {
+          lastError = err;
+          break;
+        }
+        throw err;
+      }
+    }
+  }
 
-    if (!res.ok) {
+  throw lastError ?? new Error("Gemini request failed. Check VITE_GEMINI_API_KEY in your .env.");
+}
+
+class ThinkingConfigRejected extends Error {}
+
+async function streamFromModel(
+  model: string,
+  contents: { role: string; parts: { text: string }[] }[],
+  systemPrompt: string,
+  thinkingOff: boolean,
+  onText: (textSoFar: string) => void,
+  signal?: AbortSignal
+): Promise<string> {
+  const ctrl = new AbortController();
+  const onAbort = () => ctrl.abort();
+  signal?.addEventListener("abort", onAbort);
+  // Give up on this model if it doesn't start answering in time
+  let timedOut = false;
+  const timer = window.setTimeout(() => {
+    timedOut = true;
+    ctrl.abort();
+  }, FIRST_TOKEN_TIMEOUT_MS);
+
+  try {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse&key=${API_KEY}`;
+    let res: Response;
+    try {
+      res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents,
+          systemInstruction: { parts: [{ text: systemPrompt }] },
+          ...(thinkingOff ? { generationConfig: { thinkingConfig: { thinkingBudget: 0 } } } : {}),
+        }),
+        signal: ctrl.signal,
+      });
+    } catch (err) {
+      if (timedOut) throw new RetryNextModel("Gemini is taking too long to respond. Please try again in a moment.");
+      throw err;
+    }
+
+    if (!res.ok || !res.body) {
       const errData = await res.json().catch(() => ({}));
       const errMsg: string = errData?.error?.message || `HTTP ${res.status} ${res.statusText}`;
+      if (res.status === 400 && thinkingOff && /thinking/i.test(errMsg)) throw new ThinkingConfigRejected(errMsg);
       if (res.status === 429 || errMsg.includes("RESOURCE_EXHAUSTED") || errMsg.includes("Quota")) {
-        lastError = new Error(
+        throw new RetryNextModel(
           "Gemini's free-tier limit was reached. Please wait a minute and try again, or use a fresh key from https://aistudio.google.com/app/apikey."
         );
-        continue;
       }
       // 500/503 = Google's servers are busy or overloaded: try the next model instead of failing.
       if (res.status >= 500 || errMsg.toLowerCase().includes("overloaded") || errMsg.includes("UNAVAILABLE")) {
-        lastError = new Error("Gemini is busy right now (Google's servers are overloaded). Please try again in a moment.");
-        continue;
+        throw new RetryNextModel("Gemini is busy right now (Google's servers are overloaded). Please try again in a moment.");
       }
       throw new Error(errMsg);
     }
 
-    const data = await res.json();
-    const reply: string | undefined = data.candidates?.[0]?.content?.parts?.map((p: { text?: string }) => p.text ?? "").join("");
-    if (!reply) throw new Error("No response content received from Gemini.");
-    return reply;
+    // Read the server-sent events as they arrive
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let text = "";
+    for (;;) {
+      let chunk: ReadableStreamReadResult<Uint8Array>;
+      try {
+        chunk = await reader.read();
+      } catch (err) {
+        if (timedOut && !text) throw new RetryNextModel("Gemini is taking too long to respond. Please try again in a moment.");
+        if (text && !signal?.aborted) return text; // connection dropped mid-answer: keep what we have
+        throw err;
+      }
+      if (chunk.done) break;
+      buffer += decoder.decode(chunk.value, { stream: true });
+      const events = buffer.split(/\r?\n\r?\n/);
+      buffer = events.pop() ?? "";
+      for (const ev of events) {
+        for (const line of ev.split(/\r?\n/)) {
+          if (!line.startsWith("data:")) continue;
+          const json = line.slice(5).trim();
+          if (!json || json === "[DONE]") continue;
+          try {
+            const data = JSON.parse(json);
+            const piece: string = (data.candidates?.[0]?.content?.parts ?? [])
+              .filter((p: { thought?: boolean }) => !p.thought)
+              .map((p: { text?: string }) => p.text ?? "")
+              .join("");
+            if (piece) {
+              if (!text) window.clearTimeout(timer); // it started answering; no more time limit
+              text += piece;
+              onText(text);
+            }
+          } catch {
+            /* ignore a malformed event */
+          }
+        }
+      }
+    }
+    if (!text) throw new RetryNextModel("No response content received from Gemini.");
+    return text;
+  } finally {
+    window.clearTimeout(timer);
+    signal?.removeEventListener("abort", onAbort);
   }
-
-  throw lastError ?? new Error("Gemini request failed. Check VITE_GEMINI_API_KEY in your .env.");
 }

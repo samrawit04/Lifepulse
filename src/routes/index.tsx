@@ -196,7 +196,8 @@ function Landing() {
 
       <main id="top" className="relative">
         {/* ── Hero ── */}
-        <section className="mx-auto max-w-6xl px-5 pb-10 pt-32 text-center sm:px-6 sm:pt-40">
+        {/* Fills the first screen; everything else appears as you scroll */}
+        <section className="mx-auto flex min-h-[100svh] max-w-6xl flex-col items-center justify-center px-5 pb-16 pt-24 text-center sm:px-6">
           <Reveal delay={80}>
             <h1 className="mx-auto max-w-4xl font-display text-[2.6rem] font-semibold leading-[1.05] tracking-tight sm:text-6xl lg:text-7xl">
               Your whole life,
@@ -210,7 +211,11 @@ function Landing() {
               Stop switching between six apps. Start getting things done.
             </p>
           </Reveal>
-          <Reveal delay={320} className="relative mx-auto mt-16 max-w-5xl">
+        </section>
+
+        {/* ── App preview ── */}
+        <section className="mx-auto max-w-6xl px-5 pb-20 sm:px-6">
+          <Reveal className="relative mx-auto max-w-5xl">
             <HeroMockup />
           </Reveal>
         </section>
