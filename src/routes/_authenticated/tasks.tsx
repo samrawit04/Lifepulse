@@ -1,10 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import { createContext, useContext, useMemo, useState } from "react";
 import {
   CheckSquare,
   Plus,
   Trash2,
-  ArchiveIcon,
   Loader2,
   GripVertical,
   Calendar,
@@ -13,11 +12,18 @@ import {
   CheckCircle2,
   Clock,
   CalendarDays,
-  FolderIcon,
+  CalendarPlus,
   CalendarOff,
   Pencil,
+  Pin,
+  PinOff,
+  AlarmClock,
+  ChevronDown,
+  ChevronRight,
+  ListPlus,
+  X,
 } from "lucide-react";
-import { useCreateItem, useDeleteItem, useFolders, useItems, useUpdateItem } from "@/hooks/use-lifeos";
+import { useCreateItem, useDeleteItem, useItems, useUpdateItem } from "@/hooks/use-lifeos";
 import { PRIORITIES, type Item, type ItemUpdate } from "@/lib/lifeos-types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -35,6 +41,7 @@ import {
 } from "@/components/ui/dialog";
 import { ConfirmDeleteDialog } from "@/components/ui/confirm-delete-dialog";
 import { format, isAfter, isBefore, isToday, startOfDay } from "date-fns";
+import { TASK_ACTIVE_TAG, TASK_CALENDAR_TAG, hasTag, isActiveTask, withTag, withoutTag } from "@/lib/lifeos-types";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/tasks")({
@@ -45,7 +52,6 @@ type ColumnId = "backlog" | "today" | "done";
 
 function TasksPage() {
   const { data: items = [], isLoading } = useItems();
-  const { data: folders = [] } = useFolders();
   const create = useCreateItem();
   const update = useUpdateItem();
   const del = useDeleteItem();
@@ -53,7 +59,9 @@ function TasksPage() {
   const [title, setTitle] = useState("");
   const [due, setDue] = useState("");
   const [priority, setPriority] = useState<string>("medium");
-  const [folderId, setFolderId] = useState<string>("none");
+  const [startTime, setStartTime] = useState("");
+  const [endTime, setEndTime] = useState("");
+  const [pinned, setPinned] = useState(false);
   const [viewMode, setViewMode] = useState<"board" | "list">("board");
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [targetColumn, setTargetColumn] = useState<ColumnId>("backlog");
@@ -65,22 +73,36 @@ function TasksPage() {
   const [editContent, setEditContent] = useState("");
   const [editDue, setEditDue] = useState("");
   const [editPriority, setEditPriority] = useState<string>("medium");
-  const [editFolderId, setEditFolderId] = useState<string>("none");
+  const [editStartTime, setEditStartTime] = useState("");
+  const [editEndTime, setEditEndTime] = useState("");
+  const [editPinned, setEditPinned] = useState(false);
+  const [editOnCalendar, setEditOnCalendar] = useState(false);
+  const [onCalendar, setOnCalendar] = useState(false);
 
   const [draggedItemId, setDraggedItemId] = useState<string | null>(null);
   const [activeDropTarget, setActiveDropTarget] = useState<ColumnId | null>(null);
 
-  const tasks = useMemo(() => items.filter((i) => i.type === "task" && !i.archived), [items]);
+  // Top-level tasks fill the board; sub-tasks are shown inside their parent task.
+  const tasks = useMemo(() => items.filter((i) => i.type === "task" && !i.archived && !i.parent_id), [items]);
+  const subtasksByParent = useMemo(() => {
+    const map = new Map<string, Item[]>();
+    for (const i of items) {
+      if (i.type !== "task" || i.archived || !i.parent_id) continue;
+      const list = map.get(i.parent_id) ?? [];
+      list.push(i);
+      map.set(i.parent_id, list);
+    }
+    for (const list of map.values()) list.sort((a, b) => (a.created_at < b.created_at ? -1 : 1));
+    return map;
+  }, [items]);
 
+  // Pinned (urgent) tasks stay in their own column and are sorted to its top.
   const backlogTasks = useMemo(
     () =>
       tasks
         .filter((t) => {
           if (t.completed) return false;
-          if (!t.due_date) return true;
-          const due = startOfDay(new Date(t.due_date));
-          const today = startOfDay(new Date());
-          return isAfter(due, today);
+          return !isActiveTask(t);
         })
         .sort(sortByDue),
     [tasks]
@@ -90,10 +112,8 @@ function TasksPage() {
     () =>
       tasks
         .filter((t) => {
-          if (t.completed || !t.due_date) return false;
-          const due = startOfDay(new Date(t.due_date));
-          const today = startOfDay(new Date());
-          return isToday(new Date(t.due_date)) || isBefore(due, today);
+          if (t.completed) return false;
+          return isActiveTask(t);
         })
         .sort(sortByDue),
     [tasks]
@@ -107,9 +127,12 @@ function TasksPage() {
   const openModal = (col: ColumnId = "backlog") => {
     setTargetColumn(col);
     setTitle("");
-    setDue(col === "today" ? format(new Date(), "yyyy-MM-dd") : "");
+    setDue("");
+    setOnCalendar(false);
     setPriority("medium");
-    setFolderId("none");
+    setStartTime("");
+    setEndTime("");
+    setPinned(false);
     setIsModalOpen(true);
   };
 
@@ -119,15 +142,25 @@ function TasksPage() {
     setEditContent(task.content || "");
     setEditDue(task.due_date ? format(new Date(task.due_date), "yyyy-MM-dd") : "");
     setEditPriority(task.priority || "medium");
-    setEditFolderId(task.folder_id || "none");
+    setEditStartTime(task.start_at ? format(new Date(task.start_at), "HH:mm") : "");
+    setEditEndTime(task.end_at ? format(new Date(task.end_at), "HH:mm") : "");
+    setEditPinned(task.pinned);
+    setEditOnCalendar(hasTag(task, TASK_CALENDAR_TAG));
   };
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) return;
 
+    const timeWindow = buildTimeWindow(due, startTime, endTime);
+    if ("error" in timeWindow) {
+      toast.error(timeWindow.error);
+      return;
+    }
+
     let targetDue: string | null = due ? new Date(due).toISOString() : null;
-    if (targetColumn === "today" && !due) {
+    if (!targetDue && timeWindow.start_at) {
+      // A time was picked without a date → schedule it for today.
       targetDue = new Date().toISOString();
     }
 
@@ -137,8 +170,14 @@ function TasksPage() {
         title: title.trim(),
         priority,
         due_date: targetDue,
-        folder_id: folderId !== "none" ? folderId : null,
+        start_at: timeWindow.start_at,
+        end_at: timeWindow.end_at,
+        pinned,
         completed: false,
+        tags: [
+          ...(targetColumn === "today" ? [TASK_ACTIVE_TAG] : []),
+          ...(onCalendar && targetDue ? [TASK_CALENDAR_TAG] : []),
+        ],
       },
       {
         onSuccess: () => {
@@ -149,7 +188,9 @@ function TasksPage() {
 
     setTitle("");
     setDue("");
-    setFolderId("none");
+    setStartTime("");
+    setEndTime("");
+    setPinned(false);
     setIsModalOpen(false);
   };
 
@@ -157,12 +198,24 @@ function TasksPage() {
     e.preventDefault();
     if (!editingTask || !editTitle.trim()) return;
 
+    const timeWindow = buildTimeWindow(editDue, editStartTime, editEndTime);
+    if ("error" in timeWindow) {
+      toast.error(timeWindow.error);
+      return;
+    }
+
+    let dueIso: string | null = editDue ? new Date(editDue).toISOString() : null;
+    if (!dueIso && timeWindow.start_at) dueIso = new Date().toISOString();
+
     const patch: ItemUpdate = {
       title: editTitle.trim(),
       content: editContent.trim() || null,
       priority: editPriority,
-      due_date: editDue ? new Date(editDue).toISOString() : null,
-      folder_id: editFolderId !== "none" ? editFolderId : null,
+      due_date: dueIso,
+      start_at: timeWindow.start_at,
+      end_at: timeWindow.end_at,
+      pinned: editPinned,
+      tags: editOnCalendar && dueIso ? withTag(editingTask.tags, TASK_CALENDAR_TAG) : withoutTag(editingTask.tags, TASK_CALENDAR_TAG),
     };
 
     update.mutate(
@@ -212,19 +265,55 @@ function TasksPage() {
     if (!targetItem) return;
 
     if (columnId === "done") {
-      update.mutate({ id: itemId, patch: { completed: true } });
+      update.mutate({ id: itemId, patch: { completed: true, tags: withoutTag(targetItem.tags, TASK_ACTIVE_TAG) } });
     } else if (columnId === "today") {
-      update.mutate({
-        id: itemId,
-        patch: { completed: false, due_date: new Date().toISOString() },
-      });
+      update.mutate({ id: itemId, patch: moveToActivePatch(targetItem) });
     } else if (columnId === "backlog") {
-      update.mutate({
-        id: itemId,
-        patch: { completed: false, due_date: null },
-      });
+      update.mutate({ id: itemId, patch: moveToBacklogPatch(targetItem) });
     }
   };
+
+  /** Completing a task also completes its sub-tasks. */
+  const toggleTask = (t: Item) => {
+    const completed = !t.completed;
+    update.mutate({ id: t.id, patch: { completed } });
+    if (completed) {
+      for (const s of subtasksByParent.get(t.id) ?? []) {
+        if (!s.completed) update.mutate({ id: s.id, patch: { completed: true } });
+      }
+    }
+  };
+
+  const addSubtask = (parent: Item, subTitle: string) =>
+    create.mutate(
+      { type: "task", title: subTitle, parent_id: parent.id, priority: parent.priority ?? "medium", completed: false },
+      { onError: (err) => toast.error(err.message || "Couldn't add sub-task") }
+    );
+
+  const treeValue = {
+    subtasksOf: (id: string) => subtasksByParent.get(id) ?? [],
+    onToggle: (t: Item) => toggleTask(t),
+    onEdit: (t: Item) => openEditModal(t),
+    onDelete: (t: Item) => setConfirmDeleteId(t.id),
+    onAdd: addSubtask,
+    onToggleCalendar: (t: Item) => {
+      const on = hasTag(t, TASK_CALENDAR_TAG);
+      if (!on && !t.due_date && !t.start_at) {
+        toast.error("Give the task a date first (Edit task)");
+        return;
+      }
+      update.mutate(
+        { id: t.id, patch: { tags: on ? withoutTag(t.tags, TASK_CALENDAR_TAG) : withTag(t.tags, TASK_CALENDAR_TAG) } },
+        { onSuccess: () => toast.success(on ? "Removed from calendar" : "Added to calendar") }
+      );
+    },
+  };
+
+  const togglePin = (t: Item) =>
+    update.mutate(
+      { id: t.id, patch: { pinned: !t.pinned } },
+      { onSuccess: () => toast.success(t.pinned ? "Task unpinned" : "Pinned to the top") }
+    );
 
   return (
     <div className="flex flex-col h-[calc(100dvh-48px)] lg:h-dvh overflow-hidden">
@@ -247,7 +336,6 @@ function TasksPage() {
           >
             <Plus className="h-3.5 w-3.5" /> New Task
           </Button>
-
           <div className="flex items-center gap-1 rounded-xl border bg-card p-1 shadow-soft">
             <Button
               variant={viewMode === "board" ? "default" : "ghost"}
@@ -270,6 +358,7 @@ function TasksPage() {
       </header>
 
       {/* Scrollable task area only */}
+      <TaskTreeCtx.Provider value={treeValue}>
       <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 py-4 sm:py-6">
 
         {isLoading ? (
@@ -285,38 +374,36 @@ function TasksPage() {
               title="All Tasks"
               icon={<Clock className="h-4 w-4 text-amber-500" />}
               tasks={backlogTasks}
-              folders={folders}
               isActiveDrop={activeDropTarget === "backlog"}
               draggedItemId={draggedItemId}
               onDragStart={handleDragStart}
               onDragOver={handleDragOver}
               onDragLeave={handleDragLeave}
               onDrop={handleDrop}
-              onToggle={(t) => update.mutate({ id: t.id, patch: { completed: !t.completed } })}
+              onToggle={(t) => toggleTask(t)}
               onDelete={(t) => setConfirmDeleteId(t.id)}
-              onArchive={(t) => update.mutate({ id: t.id, patch: { archived: true } })}
               onEdit={openEditModal}
-              onMoveToToday={(t) => update.mutate({ id: t.id, patch: { completed: false, due_date: new Date().toISOString() } })}
+              onTogglePin={togglePin}
+              onMoveToToday={(t) => update.mutate({ id: t.id, patch: moveToActivePatch(t) })}
               onAddTask={() => openModal("backlog")}
             />
 
             <KanbanColumn
               columnId="today"
-              title="Today & Overdue"
+              title="Active"
               icon={<CalendarDays className="h-4 w-4 text-primary" />}
               tasks={todayTasks}
-              folders={folders}
               isActiveDrop={activeDropTarget === "today"}
               draggedItemId={draggedItemId}
               onDragStart={handleDragStart}
               onDragOver={handleDragOver}
               onDragLeave={handleDragLeave}
               onDrop={handleDrop}
-              onToggle={(t) => update.mutate({ id: t.id, patch: { completed: !t.completed } })}
+              onToggle={(t) => toggleTask(t)}
               onDelete={(t) => setConfirmDeleteId(t.id)}
-              onArchive={(t) => update.mutate({ id: t.id, patch: { archived: true } })}
               onEdit={openEditModal}
-              onMoveToBacklog={(t) => update.mutate({ id: t.id, patch: { completed: false, due_date: null } })}
+              onTogglePin={togglePin}
+              onMoveToBacklog={(t) => update.mutate({ id: t.id, patch: moveToBacklogPatch(t) })}
               onAddTask={() => openModal("today")}
             />
 
@@ -325,17 +412,16 @@ function TasksPage() {
               title="Done"
               icon={<CheckCircle2 className="h-4 w-4 text-emerald-500" />}
               tasks={doneTasks}
-              folders={folders}
               isActiveDrop={activeDropTarget === "done"}
               draggedItemId={draggedItemId}
               onDragStart={handleDragStart}
               onDragOver={handleDragOver}
               onDragLeave={handleDragLeave}
               onDrop={handleDrop}
-              onToggle={(t) => update.mutate({ id: t.id, patch: { completed: !t.completed } })}
+              onToggle={(t) => toggleTask(t)}
               onDelete={(t) => setConfirmDeleteId(t.id)}
-              onArchive={(t) => update.mutate({ id: t.id, patch: { archived: true } })}
               onEdit={openEditModal}
+              onTogglePin={togglePin}
             />
           </div>
         ) : (
@@ -349,20 +435,19 @@ function TasksPage() {
             {todayTasks.length > 0 && (
               <div>
                 <h2 className="mb-2 text-sm font-semibold text-primary flex items-center gap-1.5">
-                  <CalendarDays className="h-4 w-4" /> Today & Overdue ({todayTasks.length})
+                  <CalendarDays className="h-4 w-4" /> Active ({todayTasks.length})
                 </h2>
                 <div className="space-y-2">
                   {todayTasks.map((t) => (
                     <TaskCard
                       key={t.id}
                       task={t}
-                      folders={folders}
                       isDragging={draggedItemId === t.id}
                       onDragStart={handleDragStart}
-                      onToggle={() => update.mutate({ id: t.id, patch: { completed: !t.completed } })}
+                      onToggle={() => toggleTask(t)}
                       onDelete={() => setConfirmDeleteId(t.id)}
-                      onArchive={() => update.mutate({ id: t.id, patch: { archived: true } })}
                       onEdit={() => openEditModal(t)}
+                      onTogglePin={() => togglePin(t)}
                     />
                   ))}
                 </div>
@@ -379,13 +464,12 @@ function TasksPage() {
                     <TaskCard
                       key={t.id}
                       task={t}
-                      folders={folders}
                       isDragging={draggedItemId === t.id}
                       onDragStart={handleDragStart}
-                      onToggle={() => update.mutate({ id: t.id, patch: { completed: !t.completed } })}
+                      onToggle={() => toggleTask(t)}
                       onDelete={() => setConfirmDeleteId(t.id)}
-                      onArchive={() => update.mutate({ id: t.id, patch: { archived: true } })}
                       onEdit={() => openEditModal(t)}
+                      onTogglePin={() => togglePin(t)}
                     />
                   ))}
                 </div>
@@ -402,13 +486,12 @@ function TasksPage() {
                     <TaskCard
                       key={t.id}
                       task={t}
-                      folders={folders}
                       isDragging={draggedItemId === t.id}
                       onDragStart={handleDragStart}
-                      onToggle={() => update.mutate({ id: t.id, patch: { completed: !t.completed } })}
+                      onToggle={() => toggleTask(t)}
                       onDelete={() => setConfirmDeleteId(t.id)}
-                      onArchive={() => update.mutate({ id: t.id, patch: { archived: true } })}
                       onEdit={() => openEditModal(t)}
+                      onTogglePin={() => togglePin(t)}
                     />
                   ))}
                 </div>
@@ -418,13 +501,15 @@ function TasksPage() {
         )}
       </div>
 
+      </TaskTreeCtx.Provider>
+
       {/* Add Task Modal */}
       <Dialog open={isModalOpen} onOpenChange={setIsModalOpen}>
         <DialogContent className="border border-border bg-card text-card-foreground shadow-2xl rounded-2xl sm:max-w-md p-6">
           <form onSubmit={submit}>
             <DialogHeader>
               <DialogTitle className="font-display text-lg font-bold text-foreground">
-                {targetColumn === "today" ? "Add Task to Today's Focus" : "Add New Task"}
+                {targetColumn === "today" ? "Add an Active Task" : "Add New Task"}
               </DialogTitle>
             </DialogHeader>
             <div className="py-5 space-y-4">
@@ -465,22 +550,17 @@ function TasksPage() {
                 </div>
               </div>
 
-              {folders.length > 0 && (
-                <div className="space-y-1.5">
-                  <Label htmlFor="task-folder" className="text-xs font-semibold text-foreground">Folder / Project</Label>
-                  <Select value={folderId} onValueChange={setFolderId}>
-                    <SelectTrigger id="task-folder" className="border-input bg-background text-foreground text-xs h-9 rounded-xl">
-                      <SelectValue placeholder="No Folder" />
-                    </SelectTrigger>
-                    <SelectContent className="bg-popover text-popover-foreground border-border">
-                      <SelectItem value="none">No Folder</SelectItem>
-                      {folders.map((f) => (
-                        <SelectItem key={f.id} value={f.id}>{f.name}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-              )}
+              <TimeWindowFields
+                idPrefix="task"
+                start={startTime}
+                end={endTime}
+                onStartChange={setStartTime}
+                onEndChange={setEndTime}
+              />
+
+              <PinToggle checked={pinned} onChange={setPinned} />
+              <CalendarToggle checked={onCalendar} onChange={setOnCalendar} hasDate={Boolean(due || startTime)} />
+
             </div>
             <DialogFooter className="gap-2 sm:gap-2 pt-2">
               <Button type="button" variant="outline" size="sm" onClick={() => setIsModalOpen(false)} className="border-input bg-background text-foreground hover:bg-accent hover:text-accent-foreground text-xs rounded-xl h-9">
@@ -553,22 +633,17 @@ function TasksPage() {
                 </div>
               </div>
 
-              {folders.length > 0 && (
-                <div className="space-y-1.5">
-                  <Label htmlFor="edit-task-folder" className="text-xs font-semibold text-foreground">Folder / Project</Label>
-                  <Select value={editFolderId} onValueChange={setEditFolderId}>
-                    <SelectTrigger id="edit-task-folder" className="border-input bg-background text-foreground text-xs h-9 rounded-xl">
-                      <SelectValue placeholder="No Folder" />
-                    </SelectTrigger>
-                    <SelectContent className="bg-popover text-popover-foreground border-border">
-                      <SelectItem value="none">No Folder</SelectItem>
-                      {folders.map((f) => (
-                        <SelectItem key={f.id} value={f.id}>{f.name}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-              )}
+              <TimeWindowFields
+                idPrefix="edit-task"
+                start={editStartTime}
+                end={editEndTime}
+                onStartChange={setEditStartTime}
+                onEndChange={setEditEndTime}
+              />
+
+              <PinToggle checked={editPinned} onChange={setEditPinned} />
+              <CalendarToggle checked={editOnCalendar} onChange={setEditOnCalendar} hasDate={Boolean(editDue || editStartTime)} />
+
             </div>
 
             <DialogFooter className="gap-2 sm:gap-2 pt-2">
@@ -587,7 +662,11 @@ function TasksPage() {
         open={confirmDeleteId !== null}
         onOpenChange={(o) => !o && setConfirmDeleteId(null)}
         title="Delete this task?"
-        description="This task will be permanently deleted. This action cannot be undone."
+        description={
+          confirmDeleteId && (subtasksByParent.get(confirmDeleteId)?.length ?? 0) > 0
+            ? `This task and its ${subtasksByParent.get(confirmDeleteId)!.length} sub-task(s) will be permanently deleted.`
+            : "This task will be permanently deleted. This action cannot be undone."
+        }
         confirmLabel="Delete Task"
         onConfirm={() => {
           if (confirmDeleteId) {
@@ -600,12 +679,22 @@ function TasksPage() {
   );
 }
 
+type TaskTree = {
+  subtasksOf: (id: string) => Item[];
+  onToggle: (t: Item) => void;
+  onEdit: (t: Item) => void;
+  onDelete: (t: Item) => void;
+  onAdd: (parent: Item, title: string) => void;
+  onToggleCalendar: (t: Item) => void;
+};
+
+const TaskTreeCtx = createContext<TaskTree | null>(null);
+
 interface KanbanColumnProps {
   columnId: ColumnId;
   title: string;
   icon: React.ReactNode;
   tasks: Item[];
-  folders: Array<{ id: string; name: string }>;
   isActiveDrop: boolean;
   draggedItemId: string | null;
   onDragStart: (e: React.DragEvent, id: string) => void;
@@ -614,8 +703,8 @@ interface KanbanColumnProps {
   onDrop: (e: React.DragEvent, columnId: ColumnId) => void;
   onToggle: (task: Item) => void;
   onDelete: (task: Item) => void;
-  onArchive: (task: Item) => void;
   onEdit: (task: Item) => void;
+  onTogglePin: (task: Item) => void;
   onMoveToToday?: (task: Item) => void;
   onMoveToBacklog?: (task: Item) => void;
   onAddTask?: () => void;
@@ -626,7 +715,6 @@ function KanbanColumn({
   title,
   icon,
   tasks,
-  folders,
   isActiveDrop,
   draggedItemId,
   onDragStart,
@@ -635,8 +723,8 @@ function KanbanColumn({
   onDrop,
   onToggle,
   onDelete,
-  onArchive,
   onEdit,
+  onTogglePin,
   onMoveToToday,
   onMoveToBacklog,
   onAddTask,
@@ -687,13 +775,12 @@ function KanbanColumn({
             <TaskCard
               key={task.id}
               task={task}
-              folders={folders}
               isDragging={draggedItemId === task.id}
               onDragStart={onDragStart}
               onToggle={() => onToggle(task)}
               onDelete={() => onDelete(task)}
-              onArchive={() => onArchive(task)}
               onEdit={() => onEdit(task)}
+              onTogglePin={() => onTogglePin(task)}
               onMoveToToday={onMoveToToday ? () => onMoveToToday(task) : undefined}
               onMoveToBacklog={onMoveToBacklog ? () => onMoveToBacklog(task) : undefined}
             />
@@ -706,30 +793,43 @@ function KanbanColumn({
 
 interface TaskCardProps {
   task: Item;
-  folders: Array<{ id: string; name: string }>;
   isDragging: boolean;
   onDragStart: (e: React.DragEvent, id: string) => void;
   onToggle: () => void;
   onDelete: () => void;
-  onArchive: () => void;
   onEdit: () => void;
+  onTogglePin: () => void;
   onMoveToToday?: () => void;
   onMoveToBacklog?: () => void;
 }
 
 function TaskCard({
   task,
-  folders,
   isDragging,
   onDragStart,
   onToggle,
   onDelete,
-  onArchive,
   onEdit,
+  onTogglePin,
   onMoveToToday,
   onMoveToBacklog,
 }: TaskCardProps) {
-  const folder = folders.find((f) => f.id === task.folder_id);
+  const tree = useContext(TaskTreeCtx);
+  const subtasks = tree?.subtasksOf(task.id) ?? [];
+  const hasSubtasks = subtasks.length > 0;
+  const doneCount = subtasks.filter((s) => s.completed).length;
+  const [expanded, setExpanded] = useState(true);
+  const [adding, setAdding] = useState(false);
+  const [newSub, setNewSub] = useState("");
+
+  const submitSub = () => {
+    const v = newSub.trim();
+    if (!v || !tree) return;
+    tree.onAdd(task, v);
+    setNewSub("");
+    setExpanded(true);
+  };
+
   const overdue =
     task.due_date &&
     !task.completed &&
@@ -737,14 +837,16 @@ function TaskCard({
 
   return (
     <div
-      draggable
+      draggable={!adding}
       onDragStart={(e) => onDragStart(e, task.id)}
       className={cn(
-        "group relative flex items-start gap-2 rounded-xl border bg-card p-2.5 sm:p-3 shadow-soft transition hover:shadow-md cursor-grab active:cursor-grabbing select-none",
+        "group relative rounded-xl border bg-card p-2.5 sm:p-3 shadow-soft transition hover:shadow-md cursor-grab active:cursor-grabbing select-none",
         task.completed && "opacity-60 bg-muted/30",
+        task.pinned && !task.completed && "border-amber-400/50 bg-amber-400/[0.06] ring-1 ring-amber-400/20",
         isDragging && "opacity-40 border-dashed border-primary"
       )}
     >
+      <div className="flex items-start gap-2">
       <div className="mt-0.5 text-muted-foreground/40 group-hover:text-muted-foreground transition">
         <GripVertical className="h-3.5 w-3.5" />
       </div>
@@ -752,8 +854,8 @@ function TaskCard({
       <Checkbox checked={task.completed} onCheckedChange={onToggle} className="mt-0.5 h-3.5 w-3.5" />
 
       <div className="min-w-0 flex-1 cursor-pointer" onClick={onEdit}>
-        <p className={cn("text-xs sm:text-[13px] font-medium text-foreground leading-snug hover:text-primary transition", task.completed && "line-through text-muted-foreground")}>
-          {task.title}
+        <p className={cn("flex items-center gap-1.5 text-xs sm:text-[13px] font-medium text-foreground leading-snug hover:text-primary transition", task.completed && "line-through text-muted-foreground")}>
+          <span className="min-w-0">{task.title}</span>
         </p>
 
         {task.content && (
@@ -763,6 +865,29 @@ function TaskCard({
         )}
 
         <div className="mt-1.5 flex flex-wrap items-center gap-1 text-[10px] text-muted-foreground">
+          {task.pinned && !task.completed && (
+            <span className="flex items-center gap-1 rounded-md bg-amber-400/20 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-amber-600 dark:text-amber-400">
+              <Pin className="h-2.5 w-2.5 fill-current" /> Pinned
+            </span>
+          )}
+
+          {hasSubtasks && (
+            <span
+              className={cn(
+                "rounded-md px-1.5 py-0.5 text-[9px] font-semibold",
+                doneCount === subtasks.length ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400" : "bg-primary/10 text-primary"
+              )}
+            >
+              {doneCount}/{subtasks.length} done
+            </span>
+          )}
+
+          {hasTag(task, TASK_CALENDAR_TAG) && (task.due_date || task.start_at) && (
+            <span className="flex items-center gap-1 rounded-md bg-primary/15 px-1.5 py-0.5 text-[9px] font-medium text-primary">
+              <CalendarPlus className="h-2.5 w-2.5" /> On calendar
+            </span>
+          )}
+
           {task.priority && (
             <span
               className={cn(
@@ -773,12 +898,6 @@ function TaskCard({
               )}
             >
               {task.priority}
-            </span>
-          )}
-
-          {folder && (
-            <span className="flex items-center gap-1 rounded-md bg-secondary px-1.5 py-0.5 text-secondary-foreground text-[9px]">
-              <FolderIcon className="h-2.5 w-2.5" /> {folder.name}
             </span>
           )}
 
@@ -797,10 +916,53 @@ function TaskCard({
               {isToday(new Date(task.due_date)) ? "Today" : format(new Date(task.due_date), "MMM d")}
             </span>
           )}
+
+          {task.start_at && (
+            <span className="flex items-center gap-1 rounded-md bg-sky-500/15 px-1.5 py-0.5 text-[9px] font-medium text-sky-700 dark:text-sky-300">
+              <AlarmClock className="h-2.5 w-2.5" />
+              {format(new Date(task.start_at), "HH:mm")}
+              {task.end_at && ` – ${format(new Date(task.end_at), "HH:mm")}`}
+            </span>
+          )}
         </div>
       </div>
 
-      <div className="flex items-center opacity-0 transition-opacity group-hover:opacity-100 shrink-0 gap-0.5">
+      <div className="flex shrink-0 items-center gap-0.5 opacity-100 transition-opacity sm:pointer-events-none sm:absolute sm:right-2 sm:top-2 sm:rounded-lg sm:border sm:border-border sm:bg-card sm:px-0.5 sm:opacity-0 sm:shadow-md sm:group-hover:pointer-events-auto sm:group-hover:opacity-100">
+        {!task.completed && (
+          <button
+            onClick={(e) => { e.stopPropagation(); onTogglePin(); }}
+            className={cn(
+              "rounded p-1 transition",
+              task.pinned
+                ? "text-amber-500 hover:bg-amber-500/10"
+                : "text-muted-foreground hover:bg-amber-500/10 hover:text-amber-500"
+            )}
+            title={task.pinned ? "Unpin task" : "Pin as urgent (show first)"}
+          >
+            {task.pinned ? <PinOff className="h-3 w-3" /> : <Pin className="h-3 w-3" />}
+          </button>
+        )}
+        {!task.completed && (
+          <button
+            onClick={(e) => { e.stopPropagation(); setAdding(true); setExpanded(true); }}
+            className="rounded p-1 text-muted-foreground hover:bg-primary/10 hover:text-primary transition"
+            title="Add sub-task"
+          >
+            <ListPlus className="h-3 w-3" />
+          </button>
+        )}
+        {!task.completed && (
+          <button
+            onClick={(e) => { e.stopPropagation(); tree?.onToggleCalendar(task); }}
+            className={cn(
+              "rounded p-1 transition",
+              hasTag(task, TASK_CALENDAR_TAG) ? "text-primary hover:bg-primary/10" : "text-muted-foreground hover:bg-primary/10 hover:text-primary"
+            )}
+            title={hasTag(task, TASK_CALENDAR_TAG) ? "Remove from calendar" : "Add to calendar"}
+          >
+            <CalendarPlus className="h-3 w-3" />
+          </button>
+        )}
         <button
           onClick={(e) => { e.stopPropagation(); onEdit(); }}
           className="rounded p-1 text-muted-foreground hover:bg-primary/10 hover:text-primary transition"
@@ -812,7 +974,7 @@ function TaskCard({
           <button
             onClick={(e) => { e.stopPropagation(); onMoveToToday(); }}
             className="rounded p-1 text-muted-foreground hover:bg-primary/10 hover:text-primary transition"
-            title="Move to Today's Focus"
+            title="Start working on it (move to Active)"
           >
             <CalendarDays className="h-3 w-3" />
           </button>
@@ -827,13 +989,6 @@ function TaskCard({
           </button>
         )}
         <button
-          onClick={onArchive}
-          className="rounded p-1 text-muted-foreground hover:bg-accent/50 hover:text-foreground"
-          title="Archive"
-        >
-          <ArchiveIcon className="h-3 w-3" />
-        </button>
-        <button
           onClick={onDelete}
           className="rounded p-1 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
           title="Delete"
@@ -841,13 +996,218 @@ function TaskCard({
           <Trash2 className="h-3 w-3" />
         </button>
       </div>
+      </div>
+
+      {(hasSubtasks || adding) && (
+        <div className="mt-2 border-t border-border/60 pt-2 sm:ml-[38px]" onClick={(e) => e.stopPropagation()}>
+          {subtasks.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setExpanded((v) => !v)}
+              className="mb-1 flex items-center gap-1 text-[11px] font-medium text-muted-foreground hover:text-foreground"
+            >
+              {expanded ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
+              {subtasks.length} sub-task{subtasks.length === 1 ? "" : "s"}
+            </button>
+          )}
+          {subtasks.length > 0 && (
+            <div className="mb-1.5 h-1 w-full overflow-hidden rounded-full bg-muted">
+              <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${(doneCount / subtasks.length) * 100}%` }} />
+            </div>
+          )}
+          {expanded && subtasks.length > 0 && (
+            <ul className="space-y-0.5">
+              {subtasks.map((st) => (
+                <li key={st.id} className="group/sub flex items-center gap-2 rounded-lg px-1 py-1 hover:bg-muted/50">
+                  <Checkbox checked={st.completed} onCheckedChange={() => tree?.onToggle(st)} className="h-3.5 w-3.5" />
+                  <button
+                    type="button"
+                    onClick={() => tree?.onEdit(st)}
+                    className={cn("min-w-0 flex-1 truncate text-left text-xs text-foreground hover:text-primary", st.completed && "text-muted-foreground line-through")}
+                  >
+                    {st.title}
+                  </button>
+                  {st.due_date && (
+                    <span className="shrink-0 text-[9px] text-muted-foreground">
+                      {isToday(new Date(st.due_date)) ? "Today" : format(new Date(st.due_date), "MMM d")}
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => tree?.onDelete(st)}
+                    className="shrink-0 rounded p-0.5 text-muted-foreground hover:text-destructive sm:opacity-0 sm:group-hover/sub:opacity-100"
+                    title="Delete sub-task"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {!task.completed && (adding || expanded) && (
+            <form
+              onSubmit={(e) => { e.preventDefault(); submitSub(); }}
+              className="mt-1 flex items-center gap-1.5"
+            >
+              <Plus className="h-3 w-3 shrink-0 text-muted-foreground" />
+              <input
+                value={newSub}
+                onChange={(e) => setNewSub(e.target.value)}
+                onFocus={() => setAdding(true)}
+                onBlur={() => { if (!newSub.trim()) setAdding(false); }}
+                onKeyDown={(e) => { if (e.key === "Escape") { setNewSub(""); setAdding(false); (e.target as HTMLInputElement).blur(); } }}
+                autoFocus={adding && subtasks.length === 0}
+                placeholder="Add a sub-task…"
+                className="h-7 min-w-0 flex-1 bg-transparent text-xs text-foreground placeholder:text-muted-foreground/60 focus:outline-none"
+              />
+            </form>
+          )}
+        </div>
+      )}
     </div>
   );
 }
 
+
 function sortByDue(a: Item, b: Item) {
-  if (!a.due_date && !b.due_date) return 0;
-  if (!a.due_date) return 1;
-  if (!b.due_date) return -1;
-  return a.due_date < b.due_date ? -1 : 1;
+  // Pinned (urgent) tasks always come first.
+  if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+  const aKey = a.start_at ?? a.due_date;
+  const bKey = b.start_at ?? b.due_date;
+  if (!aKey && !bKey) return 0;
+  if (!aKey) return 1;
+  if (!bKey) return -1;
+  return aKey < bKey ? -1 : 1;
+}
+
+/** Start working on a task. Its deadline (if any) stays exactly as you set it. */
+function moveToActivePatch(t: Item): ItemUpdate {
+  return { completed: false, tags: withTag(t.tags, TASK_ACTIVE_TAG) };
+}
+
+/** Put a task back in the list. A deadline that already arrived is cleared so it doesn't jump back to Active. */
+function moveToBacklogPatch(t: Item): ItemUpdate {
+  const patch: ItemUpdate = { completed: false, tags: withoutTag(t.tags, TASK_ACTIVE_TAG) };
+  if (t.due_date && !isAfter(startOfDay(new Date(t.due_date)), startOfDay(new Date()))) {
+    patch.due_date = null;
+    patch.start_at = null;
+    patch.end_at = null;
+    patch.tags = withoutTag(patch.tags, TASK_CALENDAR_TAG);
+  }
+  return patch;
+}
+
+/**
+ * Combine a yyyy-MM-dd date (or today) with HH:mm start / end times.
+ * Returns ISO timestamps, or an error message when the window is invalid.
+ */
+function buildTimeWindow(
+  date: string,
+  start: string,
+  end: string
+): { start_at: string | null; end_at: string | null } | { error: string } {
+  if (!start && !end) return { start_at: null, end_at: null };
+  if (!start && end) return { error: "Please add a start time too." };
+
+  const day = date ? date : format(new Date(), "yyyy-MM-dd");
+  const startDate = new Date(`${day}T${start}`);
+  if (Number.isNaN(startDate.getTime())) return { error: "Invalid start time." };
+
+  if (!end) return { start_at: startDate.toISOString(), end_at: null };
+
+  const endDate = new Date(`${day}T${end}`);
+  if (Number.isNaN(endDate.getTime())) return { error: "Invalid end time." };
+  if (endDate <= startDate) return { error: "End time must be after the start time." };
+
+  return { start_at: startDate.toISOString(), end_at: endDate.toISOString() };
+}
+
+function TimeWindowFields({
+  idPrefix,
+  start,
+  end,
+  onStartChange,
+  onEndChange,
+}: {
+  idPrefix: string;
+  start: string;
+  end: string;
+  onStartChange: (v: string) => void;
+  onEndChange: (v: string) => void;
+}) {
+  return (
+    <div className="grid grid-cols-2 gap-3">
+      <div className="space-y-1.5">
+        <Label htmlFor={`${idPrefix}-start`} className="text-xs font-semibold text-foreground">Start time</Label>
+        <Input
+          id={`${idPrefix}-start`}
+          type="time"
+          value={start}
+          onChange={(e) => onStartChange(e.target.value)}
+          className="border-input bg-background text-foreground text-xs h-9 rounded-xl"
+        />
+      </div>
+      <div className="space-y-1.5">
+        <Label htmlFor={`${idPrefix}-end`} className="text-xs font-semibold text-foreground">End time</Label>
+        <Input
+          id={`${idPrefix}-end`}
+          type="time"
+          value={end}
+          min={start || undefined}
+          onChange={(e) => onEndChange(e.target.value)}
+          className="border-input bg-background text-foreground text-xs h-9 rounded-xl"
+        />
+      </div>
+      {(start || end) && (
+        <button
+          type="button"
+          onClick={() => { onStartChange(""); onEndChange(""); }}
+          className="col-span-2 -mt-1 justify-self-start text-[11px] text-muted-foreground hover:text-foreground"
+        >
+          Clear times
+        </button>
+      )}
+    </div>
+  );
+}
+
+function CalendarToggle({ checked, onChange, hasDate }: { checked: boolean; onChange: (v: boolean) => void; hasDate: boolean }) {
+  return (
+    <label
+      className={cn(
+        "flex items-center gap-3 rounded-xl border px-3 py-2.5 transition",
+        !hasDate ? "cursor-not-allowed opacity-60" : "cursor-pointer",
+        checked && hasDate ? "border-primary/50 bg-primary/10" : "border-input bg-background hover:bg-accent/30"
+      )}
+    >
+      <Checkbox checked={checked && hasDate} disabled={!hasDate} onCheckedChange={(v) => onChange(v === true)} className="h-4 w-4" />
+      <div className="min-w-0">
+        <p className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+          <CalendarPlus className={cn("h-3.5 w-3.5", checked && hasDate ? "text-primary" : "text-muted-foreground")} />
+          Add to my calendar
+        </p>
+        <p className="text-[11px] text-muted-foreground">{hasDate ? "Shows this task on your calendar at its date and time." : "Pick a due date or a time first."}</p>
+      </div>
+    </label>
+  );
+}
+
+function PinToggle({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <label
+      className={cn(
+        "flex cursor-pointer items-center gap-3 rounded-xl border px-3 py-2.5 transition",
+        checked ? "border-amber-400/50 bg-amber-400/10" : "border-input bg-background hover:bg-accent/30"
+      )}
+    >
+      <Checkbox checked={checked} onCheckedChange={(v) => onChange(v === true)} className="h-4 w-4" />
+      <div className="min-w-0">
+        <p className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+          <Pin className={cn("h-3.5 w-3.5", checked ? "text-amber-500 fill-amber-500" : "text-muted-foreground")} />
+          Pin as urgent
+        </p>
+        <p className="text-[11px] text-muted-foreground">Keeps this task at the top of the first list.</p>
+      </div>
+    </label>
+  );
 }

@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, createElement } from "react";
+import { useState, useEffect, useCallback } from "react";
 import type { ComponentType } from "react";
 import {
   LayoutDashboard,
@@ -7,18 +7,12 @@ import {
   CalendarDays,
   CheckSquare,
   Wallet,
-  Music,
+  Clapperboard,
+  BookOpen,
 } from "lucide-react";
-
-export function PinterestIcon({ className }: { className?: string }) {
-  return createElement(
-    "svg",
-    { className, viewBox: "0 0 24 24", fill: "currentColor" },
-    createElement("path", {
-      d: "M12 0C5.373 0 0 5.372 0 12c0 5.084 3.163 9.426 7.627 11.174-.105-.949-.2-2.405.042-3.441.218-.937 1.407-5.965 1.407-5.965s-.359-.719-.359-1.782c0-1.668.967-2.914 2.171-2.914 1.023 0 1.518.769 1.518 1.69 0 1.029-.655 2.568-.994 3.995-.283 1.194.599 2.169 1.777 2.169 2.133 0 3.772-2.249 3.772-5.495 0-2.873-2.064-4.882-5.012-4.882-3.414 0-5.418 2.561-5.418 5.207 0 1.031.397 2.138.893 2.738.098.119.112.224.083.345-.09.375-.293 1.199-.334 1.367-.053.225-.172.271-.401.165-1.495-.69-2.433-2.878-2.433-4.646 0-3.776 2.748-7.252 7.92-7.252 4.158 0 7.392 2.967 7.392 6.923 0 4.135-2.607 7.462-6.233 7.462-1.214 0-2.354-.629-2.758-1.379l-.749 2.848c-.269 1.045-1.004 2.352-1.498 3.146 1.123.345 2.306.535 3.541.535 6.627 0 12-5.373 12-12 0-6.628-5.373-12-12-12z",
-    })
-  );
-}
+import { useQueryClient } from "@tanstack/react-query";
+import { apiClient } from "@/integrations/api/client";
+import { USER_PROFILE_KEY } from "@/hooks/use-user-profile";
 
 export interface SidebarConfigItem {
   to: string;
@@ -68,85 +62,98 @@ export const ALL_SIDEBAR_ITEMS: SidebarConfigItem[] = [
   },
   {
     to: "/music",
-    label: "Music",
-    description: "Built-in ambient soundscapes & music player",
-    icon: Music,
+    label: "Watch",
+    description: "Podcasts, music, documentaries & more",
+    icon: Clapperboard,
+  },
+  {
+    to: "/books",
+    label: "Books",
+    description: "Free books, a built-in reader & reading lists",
+    icon: BookOpen,
   },
 ];
 
-const PREFS_STORAGE_KEY = "lifepulse.sidebar.preferences.v1";
-const PREFS_EVENT_NAME = "lifepulse:sidebar-prefs-updated";
-
 export type SidebarPreferences = Record<string, boolean>;
 
-function getInitialPreferences(): SidebarPreferences {
-  if (typeof window === "undefined") {
-    const defaults: SidebarPreferences = {};
-    ALL_SIDEBAR_ITEMS.forEach((item) => {
-      defaults[item.to] = true;
+function buildDefaultPrefs(): SidebarPreferences {
+  const defaults: SidebarPreferences = {};
+  ALL_SIDEBAR_ITEMS.forEach((item) => {
+    defaults[item.to] = true;
+  });
+  return defaults;
+}
+
+function hiddenArrayToPrefs(hiddenItems: string[] | null | undefined): SidebarPreferences {
+  const prefs = buildDefaultPrefs();
+  if (hiddenItems) {
+    hiddenItems.forEach((route) => {
+      prefs[route] = false;
     });
-    return defaults;
   }
-  try {
-    const raw = localStorage.getItem(PREFS_STORAGE_KEY);
-    if (!raw) {
-      const defaults: SidebarPreferences = {};
-      ALL_SIDEBAR_ITEMS.forEach((item) => {
-        defaults[item.to] = true;
-      });
-      return defaults;
-    }
-    const parsed = JSON.parse(raw) as SidebarPreferences;
-    // Ensure all registered items exist
-    ALL_SIDEBAR_ITEMS.forEach((item) => {
-      if (item.required) {
-        parsed[item.to] = true;
-      } else if (parsed[item.to] === undefined) {
-        parsed[item.to] = true;
-      }
-    });
-    return parsed;
-  } catch {
-    const defaults: SidebarPreferences = {};
-    ALL_SIDEBAR_ITEMS.forEach((item) => {
-      defaults[item.to] = true;
-    });
-    return defaults;
-  }
+  // Required items always visible
+  ALL_SIDEBAR_ITEMS.forEach((item) => {
+    if (item.required) prefs[item.to] = true;
+  });
+  return prefs;
+}
+
+function prefsToHiddenArray(prefs: SidebarPreferences): string[] {
+  return ALL_SIDEBAR_ITEMS.filter(
+    (item) => !item.required && prefs[item.to] === false
+  ).map((item) => item.to);
 }
 
 export function useSidebarPreferences() {
-  const [preferences, setPreferences] = useState<SidebarPreferences>(getInitialPreferences);
+  const qc = useQueryClient();
+  const [preferences, setPreferences] = useState<SidebarPreferences>(buildDefaultPrefs);
 
+  // Sync from backend profile when it loads
   useEffect(() => {
-    const handleUpdate = () => {
-      setPreferences(getInitialPreferences());
-    };
-
-    window.addEventListener(PREFS_EVENT_NAME, handleUpdate);
-    window.addEventListener("storage", handleUpdate);
-
-    return () => {
-      window.removeEventListener(PREFS_EVENT_NAME, handleUpdate);
-      window.removeEventListener("storage", handleUpdate);
-    };
+    const profileData = qc.getQueryData<{ hidden_sidebar_items?: string[] | null }>(USER_PROFILE_KEY);
+    if (profileData !== undefined) {
+      const prefs = hiddenArrayToPrefs(profileData?.hidden_sidebar_items);
+      setPreferences(prefs);
+    }
+  // Subscribe to profile cache changes
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const savePreferences = useCallback((newPrefs: SidebarPreferences) => {
-    // Ensure required items are always true
-    ALL_SIDEBAR_ITEMS.forEach((item) => {
-      if (item.required) {
-        newPrefs[item.to] = true;
+  // Watch profile query cache for updates
+  useEffect(() => {
+    return qc.getQueryCache().subscribe((event) => {
+      if (
+        event.type === "updated" &&
+        JSON.stringify(event.query.queryKey) === JSON.stringify(USER_PROFILE_KEY)
+      ) {
+        const data = event.query.state.data as { hidden_sidebar_items?: string[] | null } | null;
+        if (data !== undefined) {
+          const prefs = hiddenArrayToPrefs(data?.hidden_sidebar_items);
+          setPreferences(prefs);
+        }
       }
     });
-    try {
-      localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(newPrefs));
-    } catch (e) {
-      console.error("Failed to save sidebar preferences", e);
-    }
-    setPreferences(newPrefs);
-    window.dispatchEvent(new CustomEvent(PREFS_EVENT_NAME));
-  }, []);
+  }, [qc]);
+
+  const savePreferences = useCallback(
+    async (newPrefs: SidebarPreferences) => {
+      // Ensure required items are always true
+      ALL_SIDEBAR_ITEMS.forEach((item) => {
+        if (item.required) newPrefs[item.to] = true;
+      });
+      setPreferences(newPrefs);
+
+      // Persist to backend
+      const hiddenItems = prefsToHiddenArray(newPrefs);
+      try {
+        const updated = await apiClient.profile.update({ hidden_sidebar_items: hiddenItems });
+        qc.setQueryData(USER_PROFILE_KEY, updated);
+      } catch (e) {
+        console.error("Failed to save sidebar preferences to backend", e);
+      }
+    },
+    [qc]
+  );
 
   const toggleItem = useCallback(
     (to: string) => {
@@ -184,19 +191,11 @@ export function useSidebarPreferences() {
   );
 
   const resetToDefault = useCallback(() => {
-    const defaults: SidebarPreferences = {};
-    ALL_SIDEBAR_ITEMS.forEach((item) => {
-      defaults[item.to] = true;
-    });
-    savePreferences(defaults);
+    savePreferences(buildDefaultPrefs());
   }, [savePreferences]);
 
   const showAll = useCallback(() => {
-    const all: SidebarPreferences = {};
-    ALL_SIDEBAR_ITEMS.forEach((item) => {
-      all[item.to] = true;
-    });
-    savePreferences(all);
+    savePreferences(buildDefaultPrefs());
   }, [savePreferences]);
 
   return {

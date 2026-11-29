@@ -1,6 +1,11 @@
 export interface User {
   id: string;
   email: string;
+  display_name?: string | null;
+  avatar_url?: string | null;
+  status_message?: string | null;
+  theme?: string | null;
+  hidden_sidebar_items?: string[] | null;
 }
 
 export interface AuthResponse {
@@ -29,26 +34,73 @@ export interface PlaylistItem {
   addedAt: string;
 }
 
-export interface PinterestPin {
-  id: string;
-  title: string | null;
-  description: string | null;
-  imageUrl: string;
-  thumbnailUrl: string;
-  width: number;
-  height: number;
-  pinnerName: string | null;
-  pinnerAvatar: string | null;
-  pinUrl: string;
-  dominantColor: string | null;
-  boardName: string | null;
-  sourceDomain: string | null;
+export interface GutenbergBook {
+  id: number;
+  title: string;
+  authors: string[];
+  cover: string | null;
+  subjects: string[];
+  downloads: number;
+  summary: string | null;
+  has_text: boolean;
 }
 
-export interface PinterestSearchResponse {
-  pins: PinterestPin[];
-  bookmark: string | null;
-  hasMore: boolean;
+export interface BookSearchResponse {
+  books: GutenbergBook[];
+  count: number;
+  next_page: number | null;
+}
+
+export interface AdminDayCount {
+  date: string;
+  count: number;
+}
+
+export interface AdminUserRow {
+  id: string;
+  email: string;
+  display_name: string | null;
+  avatar_url: string | null;
+  sign_in_method: string;
+  joined_at: string;
+  last_active_at: string | null;
+  items: number;
+  expenses: number;
+}
+
+export interface AdminStats {
+  total_users: number;
+  new_users7d: number;
+  new_users30d: number;
+  active_users7d: number;
+  active_users30d: number;
+  google_users: number;
+  email_users: number;
+  notes: number;
+  notebook_pages: number;
+  tasks: number;
+  events: number;
+  expenses: number;
+  chat_conversations: number;
+  signups_by_day: AdminDayCount[];
+  active_by_day: AdminDayCount[];
+  users: AdminUserRow[];
+}
+
+export interface ChatConversation {
+  id: string;
+  title: string;
+  message_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface StoredChatMessage {
+  id: string;
+  conversation_id: string;
+  role: "user" | "model";
+  text: string;
+  created_at: string;
 }
 
 export interface AppNotification {
@@ -133,6 +185,13 @@ class ApiClient {
   post<T>(endpoint: string, data?: unknown): Promise<T> {
     return this.request<T>(endpoint, {
       method: "POST",
+      body: JSON.stringify(data),
+    });
+  }
+
+  put<T>(endpoint: string, data?: unknown): Promise<T> {
+    return this.request<T>(endpoint, {
+      method: "PUT",
       body: JSON.stringify(data),
     });
   }
@@ -223,6 +282,47 @@ class ApiClient {
         },
       };
     },
+  };
+
+  // Profile Operations
+  profile = {
+    get: (): Promise<User> => {
+      return this.get<User>("/api/auth/me");
+    },
+    update: (data: {
+      display_name?: string | null;
+      avatar_url?: string | null;
+      status_message?: string | null;
+      theme?: string | null;
+      hidden_sidebar_items?: string[] | null;
+    }): Promise<User> => {
+      return this.patch<User>("/api/auth/profile", data);
+    },
+  };
+
+  // Per-user settings (server-side key/value preferences)
+  settings = {
+    get: async <T,>(key: string): Promise<T | null> => {
+      const res = await this.get<{ key: string; value?: T | null }>(`/api/settings/${encodeURIComponent(key)}`);
+      return res?.value ?? null;
+    },
+    put: async <T,>(key: string, value: T): Promise<T> => {
+      const res = await this.put<{ key: string; value: T }>(`/api/settings/${encodeURIComponent(key)}`, { value });
+      return res.value;
+    },
+  };
+
+  // AI assistant chat history
+  chats = {
+    list: (): Promise<ChatConversation[]> => this.get<ChatConversation[]>("/api/chats"),
+    create: (title?: string): Promise<ChatConversation> => this.post<ChatConversation>("/api/chats", { title }),
+    rename: (id: string, title: string): Promise<ChatConversation> => this.patch<ChatConversation>(`/api/chats/${id}`, { title }),
+    delete: (id: string): Promise<void> => this.delete<void>(`/api/chats/${id}`),
+    messages: (id: string): Promise<StoredChatMessage[]> => this.get<StoredChatMessage[]>(`/api/chats/${id}/messages`),
+    addMessage: (id: string, role: "user" | "model", text: string): Promise<StoredChatMessage> =>
+      this.post<StoredChatMessage>(`/api/chats/${id}/messages`, { role, text }),
+    recentMessages: (limit = 30): Promise<StoredChatMessage[]> =>
+      this.get<StoredChatMessage[]>(`/api/chats/recent-messages?limit=${limit}`),
   };
 
   // Playlists Operations
@@ -348,17 +448,23 @@ class ApiClient {
       this.delete<void>("/api/notifications"),
   };
 
-  // ── Pinterest Operations ────────────────────────────────────────────────────
-  pinterest = {
-    search: (query: string, bookmark?: string): Promise<PinterestSearchResponse> => {
-      const params = new URLSearchParams({ q: query });
-      if (bookmark) params.set("bookmark", bookmark);
-      return this.get<PinterestSearchResponse>(`/api/pinterest/search?${params}`);
+  // ── Books ───────────────────────────────────────────────────────────────────
+  books = {
+    search: (params: { q?: string; topic?: string; page?: number }): Promise<BookSearchResponse> => {
+      const qs = new URLSearchParams();
+      if (params.q) qs.set("q", params.q);
+      if (params.topic) qs.set("topic", params.topic);
+      qs.set("page", String(params.page ?? 1));
+      return this.get<BookSearchResponse>(`/api/books/search?${qs}`);
     },
-    getOembed: (pinUrl: string): Promise<any> => {
-      return this.get<any>(`/api/pinterest/oembed?url=${encodeURIComponent(pinUrl)}`);
-    },
+    text: (id: number): Promise<{ id: number; text: string }> => this.get<{ id: number; text: string }>(`/api/books/${id}/text`),
   };
+
+  admin = {
+    me: (): Promise<{ is_admin: boolean }> => this.get<{ is_admin: boolean }>("/api/admin/me"),
+    stats: (): Promise<AdminStats> => this.get<AdminStats>("/api/admin/stats"),
+  };
+
 }
 
 export const apiClient = new ApiClient();

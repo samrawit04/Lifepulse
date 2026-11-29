@@ -12,34 +12,16 @@ import {
   Trash2,
   Pin,
   PinOff,
+  FolderPlus,
 } from "lucide-react";
 import { useCreateFolder, useCreateItem, useDeleteFolder, useDeleteItem, useFolders, useItems, useUpdateItem } from "@/hooks/use-lifeos";
 import type { Folder as FolderType, Item } from "@/lib/lifeos-types";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { ConfirmDeleteDialog } from "@/components/ui/confirm-delete-dialog";
-
-const PINNED_FOLDERS_KEY = "lifepulse.pinned_folders";
-
-function usePinnedFolders() {
-  const [pinnedFolderIds, setPinnedFolderIds] = useState<Set<string>>(() => {
-    try {
-      const raw = localStorage.getItem(PINNED_FOLDERS_KEY);
-      return raw ? new Set(JSON.parse(raw) as string[]) : new Set();
-    } catch { return new Set(); }
-  });
-
-  const togglePinFolder = (id: string) => {
-    setPinnedFolderIds(prev => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id); else next.add(id);
-      localStorage.setItem(PINNED_FOLDERS_KEY, JSON.stringify([...next]));
-      return next;
-    });
-  };
-
-  return { pinnedFolderIds, togglePinFolder };
-}
+import { NameWizard, NewPageDialog } from "@/components/new-page-dialog";
+import { usePinnedFolders } from "@/hooks/use-pinned-folders";
+import { emptyPageContent } from "@/lib/notebook-content";
 
 interface SidebarNotebookTreeProps {
   currentPath: string;
@@ -121,22 +103,64 @@ export function SidebarNotebookTree({ currentPath }: SidebarNotebookTreeProps) {
     }));
   };
 
+  // Folder wizard: undefined = closed, null = new top-level notebook, id = sub-folder of that folder
+  const [newFolderParent, setNewFolderParent] = useState<string | null | undefined>(undefined);
+
+  const handleQuickAddNotebook = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    setNewFolderParent(null);
+  };
+
+  const handleQuickAddSubfolder = (parentId: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setNewFolderParent(parentId);
+  };
+
+  const createNamedFolder = (name: string) => {
+    if (newFolderParent === undefined) return;
+    const parentId = newFolderParent;
+    createFolder.mutate(
+      { name, parent_folder_id: parentId },
+      {
+        onSuccess: (newFolder) => {
+          toast.success(parentId ? "Folder created" : "Notebook created");
+          setNewFolderParent(undefined);
+          setRootExpanded(true);
+          if (parentId) setExpandedFolders((prev) => ({ ...prev, [parentId]: true }));
+          navigate({
+            to: "/notebooks",
+            search: { folderId: newFolder.id, pageId: undefined },
+          });
+        },
+        onError: (err) => toast.error(err.message || "Couldn't create it"),
+      }
+    );
+  };
+
+  // Folder awaiting a page name in the "new page" wizard
+  const [newPageFolderId, setNewPageFolderId] = useState<string | null>(null);
+
   const handleQuickAddPage = (folderId: string | null, e: React.MouseEvent) => {
     e.stopPropagation();
     if (!folderId) {
       toast.error("Open or create a folder first to add pages");
       return;
     }
+    setNewPageFolderId(folderId);
+  };
+
+  const createPageInFolder = (folderId: string, title: string) => {
     createItem.mutate(
       {
         type: "notebook_page",
-        title: "Untitled",
-        content: JSON.stringify({ version: 2, blocks: [{ id: `b-${Date.now()}`, kind: "text", content: "" }] }),
+        title,
+        content: emptyPageContent(),
         folder_id: folderId,
       },
       {
         onSuccess: (newPage) => {
           toast.success("New page created");
+          setNewPageFolderId(null);
           setExpandedFolders((prev) => ({ ...prev, [folderId]: true }));
           navigate({
             to: "/notebooks",
@@ -232,7 +256,7 @@ export function SidebarNotebookTree({ currentPath }: SidebarNotebookTreeProps) {
                 )}
 
                 {/* Folder Actions on hover */}
-                <div className="opacity-0 group-hover:opacity-100 flex items-center gap-0.5 ml-1 shrink-0 transition-opacity">
+                <div className="opacity-100 lg:opacity-0 lg:group-hover:opacity-100 flex items-center gap-0.5 ml-1 shrink-0 transition-opacity">
                   {/* Pin/Unpin folder */}
                   <button
                     type="button"
@@ -244,6 +268,14 @@ export function SidebarNotebookTree({ currentPath }: SidebarNotebookTreeProps) {
                     )}
                   >
                     {isPinned ? <PinOff className="h-3 w-3" /> : <Pin className="h-3 w-3" />}
+                  </button>
+                  <button
+                    type="button"
+                    title="Add sub-folder"
+                    onClick={(e) => handleQuickAddSubfolder(folder.id, e)}
+                    className="p-0.5 rounded hover:bg-white/10 text-muted-foreground hover:text-foreground transition-all"
+                  >
+                    <FolderPlus className="h-3 w-3" />
                   </button>
                   <button
                     type="button"
@@ -316,7 +348,7 @@ export function SidebarNotebookTree({ currentPath }: SidebarNotebookTreeProps) {
                 )}
 
                 {/* Page actions on hover */}
-                <div className="opacity-0 group-hover:opacity-100 flex items-center gap-0.5 ml-1 shrink-0 transition-opacity">
+                <div className="opacity-100 lg:opacity-0 lg:group-hover:opacity-100 flex items-center gap-0.5 ml-1 shrink-0 transition-opacity">
                   {/* Pin/Unpin page */}
                   <button
                     type="button"
@@ -406,6 +438,16 @@ export function SidebarNotebookTree({ currentPath }: SidebarNotebookTreeProps) {
           />
           <span className="truncate text-sm font-medium">Notebooks</span>
         </div>
+
+        {/* Quick add notebook button */}
+        <button
+          type="button"
+          title="New notebook"
+          onClick={handleQuickAddNotebook}
+          className="opacity-100 lg:opacity-0 lg:group-hover:opacity-100 p-1 rounded-lg hover:bg-white/10 text-muted-foreground hover:text-primary transition-all shrink-0"
+        >
+          <Plus className="h-3.5 w-3.5" />
+        </button>
       </div>
 
       {/* Collapsible Tree Body */}
@@ -414,6 +456,23 @@ export function SidebarNotebookTree({ currentPath }: SidebarNotebookTreeProps) {
           {renderSubTree(null, 0)}
         </div>
       )}
+
+      <NewPageDialog
+        open={newPageFolderId !== null}
+        onOpenChange={(o) => !o && setNewPageFolderId(null)}
+        notebookName={folders.find((f) => f.id === newPageFolderId)?.name ?? null}
+        isPending={createItem.isPending}
+        onCreate={(title) => newPageFolderId && createPageInFolder(newPageFolderId, title)}
+      />
+
+      <NameWizard
+        kind={newFolderParent ? "subfolder" : "notebook"}
+        open={newFolderParent !== undefined}
+        onOpenChange={(o) => !o && setNewFolderParent(undefined)}
+        parentName={newFolderParent ? folders.find((f) => f.id === newFolderParent)?.name ?? null : null}
+        isPending={createFolder.isPending}
+        onCreate={createNamedFolder}
+      />
 
       {/* App Custom Popup Delete Confirmation Dialog */}
       <ConfirmDeleteDialog

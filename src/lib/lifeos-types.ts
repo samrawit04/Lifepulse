@@ -4,11 +4,17 @@ export interface Item {
   type: "sticky" | "notebook_page" | "task" | "event";
   title: string | null;
   content: string | null;
+  /** Parent task id when this task is a sub-task inside a task folder. */
+  parent_id: string | null;
   folder_id: string | null;
   color: string | null;
   tags: string[];
   due_date: string | null;
   event_date: string | null;
+  /** Scheduled start (tasks/events). ISO timestamp. */
+  start_at: string | null;
+  /** Scheduled end (tasks/events). ISO timestamp. */
+  end_at: string | null;
   pos_x: number | null;
   pos_y: number | null;
   width: number | null;
@@ -124,20 +130,6 @@ export function noteColorCss(color: string | null | undefined): string {
   return noteColor(color).from;
 }
 
-/** Ultra-light subtle atmospheric mood wash for full-screen notebook pages. */
-export function notebookPageBackground(color: string | null | undefined): Record<string, string> | undefined {
-  if (!color) return undefined;
-  const c = NOTE_COLORS.find((x) => x.value === color);
-  if (!c) return undefined;
-  const fromTint = c.from.replace(")", " / 0.42)");
-  const toTint = c.to.replace(")", " / 0.18)");
-  const baseColor = c.from.replace(")", " / 0.15)");
-  return {
-    backgroundColor: baseColor,
-    backgroundImage: `radial-gradient(ellipse 140% 95% at 50% -10%, ${fromTint} 0%, ${toTint} 75%, transparent 100%)`,
-  };
-}
-
 export const PRIORITIES = [
   { value: "low", label: "Low" },
   { value: "medium", label: "Medium" },
@@ -159,4 +151,26 @@ export const EXPENSE_CATEGORIES = [
 
 export function categoryEmoji(cat: string): string {
   return EXPENSE_CATEGORIES.find((c) => c.value === cat)?.emoji ?? "✨";
+}
+
+// ─── Task flags (stored as tags) ───────────────────────────────────────────
+
+/** The user is working on this task right now ("Active" column). */
+export const TASK_ACTIVE_TAG = "active";
+/** The user chose to show this task on their calendar. */
+export const TASK_CALENDAR_TAG = "calendar";
+
+export const hasTag = (i: { tags?: string[] | null }, tag: string) => (i.tags ?? []).includes(tag);
+export const withTag = (tags: string[] | null | undefined, tag: string) => Array.from(new Set([...(tags ?? []), tag]));
+export const withoutTag = (tags: string[] | null | undefined, tag: string) => (tags ?? []).filter((t) => t !== tag);
+
+/** A task is Active when you marked it as in progress, or its own deadline has arrived. */
+export function isActiveTask(t: { tags?: string[] | null; due_date: string | null }) {
+  if (hasTag(t, TASK_ACTIVE_TAG)) return true;
+  if (!t.due_date) return false;
+  const due = new Date(t.due_date);
+  due.setHours(0, 0, 0, 0);
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  return due.getTime() <= today.getTime();
 }

@@ -13,6 +13,13 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<PlaylistItem> PlaylistItems => Set<PlaylistItem>();
     public DbSet<Notification> Notifications => Set<Notification>();
     public DbSet<PlannedPurchase> PlannedPurchases => Set<PlannedPurchase>();
+    public DbSet<CategoryBudget> CategoryBudgets => Set<CategoryBudget>();
+    public DbSet<UserSetting> UserSettings => Set<UserSetting>();
+    public DbSet<ChatConversation> ChatConversations => Set<ChatConversation>();
+    public DbSet<ChatMessage> ChatMessages => Set<ChatMessage>();
+    public DbSet<Income> Incomes => Set<Income>();
+    public DbSet<Debt> Debts => Set<Debt>();
+    public DbSet<DebtPayment> DebtPayments => Set<DebtPayment>();
 
     protected override void OnModelCreating(ModelBuilder model)
     {
@@ -22,6 +29,11 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.HasKey(u => u.Id);
             e.HasIndex(u => u.Email).IsUnique();
             e.Property(u => u.Email).IsRequired();
+            e.Property(u => u.DisplayName).HasMaxLength(100);
+            e.Property(u => u.AvatarUrl).HasMaxLength(1000);
+            e.Property(u => u.StatusMessage).HasMaxLength(200);
+            e.Property(u => u.Theme).HasMaxLength(20);
+            e.Property(u => u.HiddenSidebarItems).HasMaxLength(500);
         });
 
         // ── Folder ────────────────────────────────────────────
@@ -56,6 +68,13 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
              .WithMany()
              .HasForeignKey(i => i.FolderId)
              .OnDelete(DeleteBehavior.SetNull);
+
+            // Sub-tasks are deleted together with their parent task
+            e.HasOne(i => i.Parent)
+             .WithMany()
+             .HasForeignKey(i => i.ParentId)
+             .OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(i => i.ParentId);
 
             // Store ItemType enum as string in DB
             e.Property(i => i.Type)
@@ -146,6 +165,96 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.Property(p => p.Name).HasMaxLength(500).IsRequired();
             e.HasIndex(p => p.UserId);
         });
+
+        // ── CategoryBudget ──────────────────────────────────────────────────
+        model.Entity<CategoryBudget>(e =>
+        {
+            e.HasKey(b => b.Id);
+            e.HasOne(b => b.User)
+             .WithMany(u => u.CategoryBudgets)
+             .HasForeignKey(b => b.UserId)
+             .OnDelete(DeleteBehavior.Cascade);
+
+            e.Property(b => b.Amount).HasColumnType("numeric(12,2)");
+            e.Property(b => b.Category).HasMaxLength(100).IsRequired();
+            e.HasIndex(b => new { b.UserId, b.Category }).IsUnique();
+        });
+
+        // ── UserSetting (per-user key/value preferences, JSON values) ────────
+        model.Entity<UserSetting>(e =>
+        {
+            e.HasKey(s => s.Id);
+            e.HasOne(s => s.User)
+             .WithMany(u => u.Settings)
+             .HasForeignKey(s => s.UserId)
+             .OnDelete(DeleteBehavior.Cascade);
+
+            e.Property(s => s.Key).HasMaxLength(100).IsRequired();
+            e.Property(s => s.Value).HasColumnType("text").IsRequired();
+            e.HasIndex(s => new { s.UserId, s.Key }).IsUnique();
+        });
+
+        // ── AI assistant chat history ───────────────────────────────────────
+        model.Entity<ChatConversation>(e =>
+        {
+            e.HasKey(c => c.Id);
+            e.HasOne(c => c.User)
+             .WithMany(u => u.ChatConversations)
+             .HasForeignKey(c => c.UserId)
+             .OnDelete(DeleteBehavior.Cascade);
+            e.Property(c => c.Title).HasMaxLength(120).IsRequired();
+            e.HasIndex(c => new { c.UserId, c.UpdatedAt });
+        });
+
+        model.Entity<ChatMessage>(e =>
+        {
+            e.HasKey(m => m.Id);
+            e.HasOne(m => m.Conversation)
+             .WithMany(c => c.Messages)
+             .HasForeignKey(m => m.ConversationId)
+             .OnDelete(DeleteBehavior.Cascade);
+            e.Property(m => m.Role).HasMaxLength(10).IsRequired();
+            e.Property(m => m.Text).HasColumnType("text").IsRequired();
+            e.HasIndex(m => new { m.ConversationId, m.CreatedAt });
+        });
+
+        // ── Income ─────────────────────────────────────────────────────────
+        model.Entity<Income>(e =>
+        {
+            e.HasKey(i => i.Id);
+            e.HasOne(i => i.User)
+             .WithMany(u => u.Incomes)
+             .HasForeignKey(i => i.UserId)
+             .OnDelete(DeleteBehavior.Cascade);
+            e.Property(i => i.Amount).HasColumnType("numeric(12,2)");
+            e.Property(i => i.Source).HasMaxLength(100).IsRequired();
+            e.HasIndex(i => new { i.UserId, i.ReceivedAt });
+        });
+
+        // ── Debts & repayments ─────────────────────────────────────────────
+        model.Entity<Debt>(e =>
+        {
+            e.HasKey(d => d.Id);
+            e.HasOne(d => d.User)
+             .WithMany(u => u.Debts)
+             .HasForeignKey(d => d.UserId)
+             .OnDelete(DeleteBehavior.Cascade);
+            e.Property(d => d.Amount).HasColumnType("numeric(12,2)");
+            e.Property(d => d.Direction).HasMaxLength(20).IsRequired();
+            e.Property(d => d.Person).HasMaxLength(100).IsRequired();
+            e.HasIndex(d => new { d.UserId, d.Settled });
+        });
+
+        model.Entity<DebtPayment>(e =>
+        {
+            e.HasKey(p => p.Id);
+            e.HasOne(p => p.Debt)
+             .WithMany(d => d.Payments)
+             .HasForeignKey(p => p.DebtId)
+             .OnDelete(DeleteBehavior.Cascade);
+            e.Property(p => p.Amount).HasColumnType("numeric(12,2)");
+            e.HasIndex(p => p.DebtId);
+        });
     }
 
     // Auto-update UpdatedAt on every SaveChanges
@@ -161,6 +270,10 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
                 if (entry.Entity is Expense ex) ex.UpdatedAt = now;
                 if (entry.Entity is Playlist p) p.UpdatedAt = now;
                 if (entry.Entity is PlannedPurchase pp) pp.UpdatedAt = now;
+                if (entry.Entity is CategoryBudget cb) cb.UpdatedAt = now;
+                if (entry.Entity is UserSetting us) us.UpdatedAt = now;
+                if (entry.Entity is Income inc) inc.UpdatedAt = now;
+                if (entry.Entity is Debt debt) debt.UpdatedAt = now;
             }
         }
         return base.SaveChangesAsync(ct);

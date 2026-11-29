@@ -1,4 +1,5 @@
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
+import { useUserProfile, useUpdateUserProfile } from "@/hooks/use-user-profile";
 import type { ReactNode } from "react";
 import { useEffect, useState } from "react";
 import { useIsFetching } from "@tanstack/react-query";
@@ -8,6 +9,7 @@ import {
   PanelLeftClose,
   Loader2,
   Search,
+  ShieldCheck,
 } from "lucide-react";
 import { apiClient } from "@/integrations/api/client";
 import { cn } from "@/lib/utils";
@@ -19,12 +21,15 @@ import { GlobalAudioPlayer } from "@/components/global-audio-player";
 import { NotificationBell } from "@/components/notification-bell";
 import { NotificationPoller } from "@/components/notification-poller";
 import { SidebarNotebookTree } from "@/components/sidebar-notebook-tree";
+import { useIsAdmin } from "@/hooks/use-admin";
 import { useSidebarPreferences, ALL_SIDEBAR_ITEMS } from "@/hooks/use-sidebar-preferences";
 import { SettingsDialog } from "@/components/settings-dialog";
 import { SidebarUserProfile } from "@/components/sidebar-user-profile";
 
-const STORAGE_KEY = "lifepulse.sidebar.open";
-const THEME_STORAGE_KEY = "lifepulse.theme";
+function applyThemeClass(theme: "dark" | "light") {
+  if (theme === "light") document.documentElement.classList.add("light");
+  else document.documentElement.classList.remove("light");
+}
 
 export function AppShell({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState<boolean>(true);
@@ -33,23 +38,23 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [isMobile, setIsMobile] = useState(false);
   const [theme, setTheme] = useState<"dark" | "light">("dark");
   const { isVisible, items: navItems } = useSidebarPreferences();
+  const isAdmin = useIsAdmin();
+  const { data: userProfile } = useUserProfile();
+  const updateProfile = useUpdateUserProfile();
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
 
   const pageTitle = (() => {
     const found = ALL_SIDEBAR_ITEMS.find((n) => pathname === n.to || pathname.startsWith(n.to + "/"));
-    return found?.label ?? "LifePulse";
+    return found?.label ?? (pathname.startsWith("/admin") ? "Admin" : "LifePulse");
   })();
 
+  // Theme comes from the user's profile on the server
   useEffect(() => {
-    const savedTheme = (localStorage.getItem(THEME_STORAGE_KEY) as "dark" | "light") || "dark";
+    const savedTheme = (userProfile?.theme === "light" ? "light" : "dark") as "dark" | "light";
     setTheme(savedTheme);
-    if (savedTheme === "light") {
-      document.documentElement.classList.add("light");
-    } else {
-      document.documentElement.classList.remove("light");
-    }
-  }, []);
+    applyThemeClass(savedTheme);
+  }, [userProfile?.theme]);
 
   const toggleTheme = () => {
     const next = theme === "dark" ? "light" : "dark";
@@ -58,12 +63,9 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   const setThemeMode = (next: "dark" | "light") => {
     setTheme(next);
-    localStorage.setItem(THEME_STORAGE_KEY, next);
-    if (next === "light") {
-      document.documentElement.classList.add("light");
-    } else {
-      document.documentElement.classList.remove("light");
-    }
+    applyThemeClass(next);
+    // Persist theme to backend
+    updateProfile.mutate({ theme: next });
   };
 
   useEffect(() => {
@@ -73,15 +75,10 @@ export function AppShell({ children }: { children: ReactNode }) {
     return () => window.removeEventListener("resize", check);
   }, []);
 
+  // Sidebar starts open on desktop, closed on mobile
   useEffect(() => {
-    const saved = localStorage.getItem(STORAGE_KEY);
-    if (saved !== null) setOpen(saved === "1");
-    else setOpen(window.innerWidth >= 1024);
+    setOpen(window.innerWidth >= 1024);
   }, []);
-
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEY, open ? "1" : "0");
-  }, [open]);
 
   useEffect(() => {
     if (typeof window !== "undefined" && window.innerWidth < 1024) setOpen(false);
@@ -201,6 +198,25 @@ export function AppShell({ children }: { children: ReactNode }) {
                 </Link>
               );
             })}
+
+          {/* Only accounts listed in Admin__Emails on the server see this */}
+          {isAdmin && (
+            <Link
+              to="/admin"
+              className={cn(
+                "group mt-3 flex items-center gap-3 rounded-xl border-t border-white/5 px-3 py-2 pt-3 text-sm font-medium transition-colors",
+                pathname.startsWith("/admin")
+                  ? "bg-primary/10 text-foreground font-semibold"
+                  : "text-sidebar-foreground/80 hover:bg-white/[0.04] hover:text-foreground",
+              )}
+            >
+              <ShieldCheck
+                className={cn("h-4 w-4", pathname.startsWith("/admin") ? "text-primary" : "text-muted-foreground group-hover:text-foreground")}
+                strokeWidth={1.75}
+              />
+              Admin
+            </Link>
+          )}
         </nav>
 
         <SidebarUserProfile

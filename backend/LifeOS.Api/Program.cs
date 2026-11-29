@@ -14,6 +14,8 @@ builder.Services.AddDbContext<AppDbContext>(opt =>
 
 // ── Services ──────────────────────────────────────────────────────────────────
 builder.Services.AddHttpClient();
+// Compress API responses (book texts shrink to about a third)
+builder.Services.AddResponseCompression(o => o.EnableForHttps = true);
 builder.Services.AddScoped<TokenService>();
 builder.Services.AddScoped<GoogleAuthService>();
 builder.Services.AddHostedService<AutoBackupService>();
@@ -104,6 +106,7 @@ if (app.Environment.IsDevelopment())
     app.UseSwaggerUI();
 }
 
+app.UseResponseCompression();
 app.UseCors();
 app.UseAuthentication();
 app.UseAuthorization();

@@ -1,5 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Discover } from "@/components/watch/discover";
 import { createPortal } from "react-dom";
 import { useMusicPlayer, type VideoInfo } from "@/lib/music-player-context";
 import { apiClient, type Playlist, type PlaylistItem } from "@/integrations/api/client";
@@ -20,15 +22,15 @@ import {
   Check,
   X,
   FolderPlus,
-  Radio,
   ThumbsUp,
-  Sparkles,
   ListOrdered,
   Shuffle,
   Repeat,
   Compass,
   Headphones,
   Tv,
+  RefreshCw,
+  Loader2,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -36,58 +38,33 @@ export const Route = createFileRoute("/_authenticated/music")({
   component: MusicPage,
   head: () => ({
     meta: [
-      { title: "Music & Focus · LifePulse" },
-      { name: "description", content: "Ambient music player and focus playlist manager." },
+      { title: "Watch · LifePulse" },
+      { name: "description", content: "Podcasts, music and documentaries picked for your growth." },
     ],
   }),
 });
 
-const PRESETS: VideoInfo[] = [
-  {
-    videoId: "jfKfPfyJRdk",
-    title: "lofi hip hop radio 📚 beats to study/relax to",
-    channelName: "Lofi Girl",
-    thumbnail: "https://img.youtube.com/vi/jfKfPfyJRdk/hqdefault.jpg",
-    durationSeconds: 0,
-  },
-  {
-    videoId: "5qap5aO4i9A",
-    title: "lofi hip hop radio 💤 beats to sleep/chill to",
-    channelName: "Lofi Girl",
-    thumbnail: "https://img.youtube.com/vi/5qap5aO4i9A/hqdefault.jpg",
-    durationSeconds: 0,
-  },
-  {
-    videoId: "vF5L-pMmsr0",
-    title: "Coffee Shop Ambience ☕ Smooth Jazz & Rain Sounds",
-    channelName: "Cafe Music BGM channel",
-    thumbnail: "https://img.youtube.com/vi/vF5L-pMmsr0/hqdefault.jpg",
-    durationSeconds: 10800,
-  },
-  {
-    videoId: "4xDzrJKXOOY",
-    title: "synthwave radio 🌌 beats to chill/game to",
-    channelName: "Lofi Girl",
-    thumbnail: "https://img.youtube.com/vi/4xDzrJKXOOY/hqdefault.jpg",
-    durationSeconds: 0,
-  },
-  {
-    videoId: "mPZkdNFkNps",
-    title: "Cozy Rain & Thunderstorm ⛈️ Sleep, Study, Relaxing Ambience",
-    channelName: "Rainstorm Ambience",
-    thumbnail: "https://img.youtube.com/vi/mPZkdNFkNps/hqdefault.jpg",
-    durationSeconds: 28800,
-  },
-];
+// ─── Recommendations (live from YouTube, personalised from your playlists) ────
+type Recommendation = VideoInfo & { reason: string };
 
-const DEFAULT_QUICK_WORDS = [
-  "Lofi Hip Hop",
-  "Jazz Rain Ambience",
-  "Deep Focus Techno",
-  "coders music",
-  "holy song ethiopia",
-  "podcasts"
-];
+function regionFromLocale(): string | null {
+  if (typeof navigator === "undefined") return null;
+  const m = (navigator.language || "").match(/-([A-Z]{2})$/i);
+  return m ? m[1].toUpperCase() : null;
+}
+
+function toVideoInfo(id: string, snippet: any): VideoInfo {
+  return {
+    videoId: id,
+    title: snippet?.title ?? "Untitled",
+    channelName: snippet?.channelTitle ?? "YouTube",
+    thumbnail:
+      snippet?.thumbnails?.high?.url ||
+      snippet?.thumbnails?.medium?.url ||
+      `https://img.youtube.com/vi/${id}/hqdefault.jpg`,
+    durationSeconds: 0,
+  };
+}
 
 // ─── Add-to-playlist portal popover ──────────────────────────────────────────
 function AddToPlaylistButton({
@@ -238,8 +215,8 @@ function VideoCard({
           <p className="mt-1 truncate text-xs text-muted-foreground">{video.channelName}</p>
         </div>
         <div className="mt-3 flex items-center justify-between border-t border-white/5 pt-2">
-          <span className="text-[10px] text-muted-foreground flex items-center gap-1">
-            <Compass className="h-3 w-3" /> {badge ?? "YouTube Stream"}
+          <span className="min-w-0 text-[10px] text-muted-foreground flex items-center gap-1">
+            <Compass className="h-3 w-3 shrink-0" /> <span className="truncate">{badge ?? "YouTube Stream"}</span>
           </span>
           <AddToPlaylistButton video={video} playlists={playlists} onAdd={onAdd} />
         </div>
@@ -261,49 +238,14 @@ function MusicPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState<VideoInfo[]>([]);
   const [isSearching, setIsSearching] = useState(false);
-  const [activeMainTab, setActiveMainTab] = useState<"player" | "search" | "curated">("player");
+  // Recommendations are the landing view until something is playing
+  const [activeMainTab, setActiveMainTab] = useState<"foryou" | "player" | "search">(() =>
+    currentVideo ? "player" : "foryou"
+  );
   const [liked, setLiked] = useState(false);
   const [showCreateModal, setShowCreateModal] = useState(false);
 
-  // Editable Quick Search Suggestions
-  const [quickWords, setQuickWords] = useState<string[]>([]);
-  const [isAddingWord, setIsAddingWord] = useState(false);
-  const [newWordInput, setNewWordInput] = useState("");
-
-  useEffect(() => {
-    const saved = localStorage.getItem("lifepulse.music.quickwords");
-    if (saved) {
-      try {
-        setQuickWords(JSON.parse(saved));
-      } catch {
-        setQuickWords(DEFAULT_QUICK_WORDS);
-      }
-    } else {
-      setQuickWords(DEFAULT_QUICK_WORDS);
-    }
-  }, []);
-
-  const saveQuickWords = (newWords: string[]) => {
-    setQuickWords(newWords);
-    localStorage.setItem("lifepulse.music.quickwords", JSON.stringify(newWords));
-  };
-
-  const addQuickWord = (word: string) => {
-    const trimmed = word.trim();
-    if (!trimmed) return;
-    if (quickWords.includes(trimmed)) {
-      toast.info("This quick suggestion already exists!");
-      return;
-    }
-    saveQuickWords([...quickWords, trimmed]);
-  };
-
-  const removeQuickWord = (wordToRemove: string) => {
-    saveQuickWords(quickWords.filter((w) => w !== wordToRemove));
-  };
-
   const youtubeApiKey = import.meta.env.VITE_YOUTUBE_API_KEY || "";
-
 
   useEffect(() => { loadPlaylists(); }, []);
 
@@ -525,12 +467,12 @@ function MusicPage() {
     : null;
 
   return (
-    <div className="min-h-screen bg-cozy-grain text-foreground pb-12">
+    <div className="flex h-[calc(100dvh-48px)] flex-col overflow-hidden bg-cozy-grain text-foreground lg:h-dvh">
 
-      <header className="flex flex-col md:flex-row md:items-center justify-between gap-3 sm:gap-4 border-b border-white/5 px-4 sm:px-6 py-3 sm:py-4 bg-background/40 backdrop-blur-md">
+      <header className="shrink-0 flex flex-col md:flex-row md:items-center justify-between gap-3 sm:gap-4 border-b border-white/5 px-4 sm:px-6 py-3 sm:py-4 bg-background/40 backdrop-blur-md">
         <div className="flex items-center justify-between gap-3 w-full md:w-auto">
           <div className="flex items-center gap-3">
-            <h1 className="font-display text-xl sm:text-3xl font-semibold text-foreground">Music & Focus</h1>
+            <h1 className="font-display text-xl sm:text-3xl font-semibold text-foreground">Watch</h1>
           </div>
 
           <Button
@@ -551,7 +493,7 @@ function MusicPage() {
             <Search className="absolute left-3 text-muted-foreground h-4 w-4 pointer-events-none shrink-0" />
             <input
               type="text"
-              placeholder="Search YouTube music, artists, lofi, rain..."
+              placeholder="Search podcasts, music, documentaries…"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="h-10 w-full rounded-l-xl border border-white/10 bg-white/[0.04] pl-9 pr-8 text-xs sm:text-sm text-foreground placeholder:text-muted-foreground/60 focus:border-primary/40 focus:outline-none focus:ring-1 focus:ring-primary/30 transition"
@@ -582,102 +524,26 @@ function MusicPage() {
         </Button>
       </header>
 
-      {/* ── Quick Search Chips ── */}
-      <div className="flex items-center gap-2 overflow-x-auto px-6 py-3 border-b border-white/5 scrollbar-none">
-        <span className="text-xs font-medium text-muted-foreground mr-2 shrink-0">
-          Quick:
-        </span>
-        {quickWords.map((tag) => (
-          <span
-            key={tag}
-            className={cn(
-              "flex items-center gap-1 shrink-0 rounded-full border px-3 py-1 text-xs font-medium transition",
-              searchQuery === tag
-                ? "border-primary/40 bg-primary/20 text-primary"
-                : "border-white/10 bg-white/5 text-muted-foreground hover:border-white/20 hover:text-foreground"
-            )}
-          >
-            <button
-              onClick={() => { setSearchQuery(tag); handleSearch(tag); }}
-              className="whitespace-nowrap hover:text-primary transition"
-            >
-              {tag}
-            </button>
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                removeQuickWord(tag);
-              }}
-              className="ml-1 rounded-full p-0.5 text-muted-foreground/60 hover:bg-destructive/10 hover:text-destructive transition-colors"
-              title={`Remove "${tag}"`}
-            >
-              <X className="h-3 w-3" />
-            </button>
-          </span>
-        ))}
-
-        {/* Inline Add Form */}
-        {isAddingWord ? (
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              addQuickWord(newWordInput);
-              setNewWordInput("");
-              setIsAddingWord(false);
-            }}
-            className="flex items-center gap-1.5 shrink-0 rounded-full border border-primary/30 bg-white/5 px-2.5 py-0.5"
-          >
-            <input
-              type="text"
-              value={newWordInput}
-              onChange={(e) => setNewWordInput(e.target.value)}
-              placeholder="New quick tag..."
-              className="bg-transparent border-none text-xs text-foreground focus:outline-none w-28 px-1 placeholder:text-muted-foreground/50"
-              autoFocus
-            />
-            <button type="submit" className="text-emerald-500 hover:text-emerald-400 p-0.5 rounded-full">
-              <Check className="h-3.5 w-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setIsAddingWord(false);
-                setNewWordInput("");
-              }}
-              className="text-destructive hover:text-destructive/80 p-0.5 rounded-full"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
-          </form>
-        ) : (
-          <button
-            onClick={() => setIsAddingWord(true)}
-            className="flex items-center gap-1 shrink-0 rounded-full border border-dashed border-white/20 bg-transparent px-3 py-1 text-xs font-medium text-muted-foreground hover:border-primary/40 hover:text-primary hover:bg-white/5 transition"
-          >
-            <Plus className="h-3.5 w-3.5" /> Add
-          </button>
-        )}
-      </div>
-
       {!youtubeApiKey && (
-        <div className="mx-6 mt-4 flex items-center gap-3 rounded-2xl border border-amber-500/20 bg-amber-500/10 p-3.5 text-xs text-amber-200">
+        <div className="mx-6 mt-4 shrink-0 flex items-center gap-3 rounded-2xl border border-amber-500/20 bg-amber-500/10 p-3.5 text-xs text-amber-200">
           <AlertCircle className="h-4 w-4 shrink-0 text-amber-400" />
           <p>
-            YouTube API Key missing. Add <code className="bg-black/40 px-1.5 py-0.5 rounded text-amber-300">VITE_YOUTUBE_API_KEY</code> to <code className="bg-black/40 px-1.5 py-0.5 rounded text-amber-300">.env</code> for live search, or use the curated streams below.
+            YouTube API Key missing. Add <code className="bg-black/40 px-1.5 py-0.5 rounded text-amber-300">VITE_YOUTUBE_API_KEY</code> to <code className="bg-black/40 px-1.5 py-0.5 rounded text-amber-300">.env</code> to enable recommendations and live search.
           </p>
         </div>
       )}
 
       {/* ── Main Layout ── */}
-      <main className="mx-auto max-w-[1600px] px-4 py-6 lg:px-8">
-        <div className="grid gap-8 lg:grid-cols-[1fr_400px]">
+      {/* Header and tabs stay put; only the videos scroll (each column on its own on large screens) */}
+      <main className="mx-auto min-h-0 w-full max-w-[1600px] flex-1 overflow-y-auto overscroll-contain px-4 lg:overflow-hidden lg:px-8">
+        <div className="grid gap-8 lg:h-full lg:grid-cols-[1fr_400px]">
 
           {/* LEFT: Tabbed Main Stage */}
-          <div className="space-y-4 min-w-0">
+          <div className="min-w-0 lg:flex lg:min-h-0 lg:flex-col">
 
             {/* Tab Navigation */}
-            <div className="flex items-center gap-2 border-b border-white/10 pb-3 overflow-x-auto scrollbar-none">
-              {(["player", "search", "curated"] as const).map((tab) => (
+            <div className="sticky top-0 z-10 -mx-4 flex shrink-0 items-center gap-2 overflow-x-auto border-b border-white/10 bg-background/85 px-4 pb-3 pt-4 backdrop-blur-md scrollbar-none lg:static lg:mx-0 lg:bg-transparent lg:px-0 lg:pt-6 lg:backdrop-blur-none">
+              {(["foryou", "player", "search"] as const).map((tab) => (
                 <button
                   key={tab}
                   onClick={() => setActiveMainTab(tab)}
@@ -690,8 +556,7 @@ function MusicPage() {
                 >
                   {tab === "player" && <Tv className="h-4 w-4" />}
                   {tab === "search" && <Search className="h-4 w-4" />}
-                  {tab === "curated" && <Radio className="h-4 w-4" />}
-                  <span>{tab === "player" ? "Active Player" : tab === "search" ? "Search Results" : "Curated Sounds"}</span>
+                  <span>{tab === "player" ? "Now Playing" : tab === "search" ? "Search Results" : "Discover"}</span>
                   {tab === "player" && currentVideo && (
                     <span className="flex h-2 w-2 relative">
                       <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-primary opacity-75" />
@@ -705,6 +570,7 @@ function MusicPage() {
               ))}
             </div>
 
+            <div className="space-y-4 pb-10 pt-4 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:overscroll-contain lg:pr-2">
             {/* ─────────────────────────────────────────────────
                 PLAYER TAB — always in DOM to keep iframe alive.
                 Hidden via CSS when another tab is active.
@@ -723,7 +589,7 @@ function MusicPage() {
                     <div>
                       <h2 className="text-xl font-bold text-foreground">Select a video or playlist</h2>
                       <p className="mt-1 text-sm text-muted-foreground max-w-sm">
-                        Search for tracks or pick from curated streams to start listening.
+                        Pick something from Discover or search to start watching.
                       </p>
                     </div>
                   </div>
@@ -846,36 +712,36 @@ function MusicPage() {
             )}
 
             {/* ─────────────────────────────────────────────────
-                CURATED SOUNDS TAB
+                FOR YOU (recommendations) TAB
             ───────────────────────────────────────────────── */}
-            {activeMainTab === "curated" && (
-              <div className="space-y-4">
-                <div className="flex items-center justify-between border-b border-white/10 pb-3">
-                  <h2 className="text-base font-bold text-foreground flex items-center gap-2">
-                    <Radio className="h-4 w-4 text-primary" /> Curated Soundscapes
-                  </h2>
-                  <span className="text-xs text-muted-foreground">Handpicked 24/7 focus streams</span>
+            {activeMainTab === "foryou" && (
+              youtubeApiKey ? (
+                <Discover
+                  apiKey={youtubeApiKey}
+                  activeVideoId={currentVideo?.videoId ?? null}
+                  onPlay={(video, queueVideos) => {
+                    play(video, queueVideos);
+                    setActiveMainTab("player");
+                  }}
+                  renderActions={(video) => (
+                    <AddToPlaylistButton video={video} playlists={playlists} onAdd={handleAddToPlaylist} />
+                  )}
+                />
+              ) : (
+                <div className="flex flex-col items-center justify-center py-16 text-center glass-card rounded-2xl">
+                  <Compass className="h-12 w-12 text-muted-foreground/30 mb-3" />
+                  <h3 className="text-base font-bold text-foreground">Discover needs a YouTube API key</h3>
+                  <p className="text-xs text-muted-foreground mt-1 max-w-xs">
+                    Add VITE_YOUTUBE_API_KEY to your .env to browse podcasts, music and documentaries here.
+                  </p>
                 </div>
-                <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-                  {PRESETS.map((video) => (
-                    <VideoCard
-                      key={video.videoId}
-                      video={video}
-                      isActive={currentVideo?.videoId === video.videoId}
-                      isPlaying={isPlaying}
-                      playlists={playlists}
-                      onPlay={() => handlePlayTrack(video)}
-                      onAdd={handleAddToPlaylist}
-                      badge="Focus Stream"
-                    />
-                  ))}
-                </div>
-              </div>
+              )
             )}
+            </div>
           </div>
 
           {/* RIGHT: Playlist Sidebar */}
-          <div className="space-y-4">
+          <div className="space-y-4 pb-10 lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain lg:pt-6 lg:pr-1">
             {/* Playlist selector panel */}
             <div className="glass-card rounded-2xl p-5 shadow-xl">
               <div className="flex items-center justify-between mb-4">
