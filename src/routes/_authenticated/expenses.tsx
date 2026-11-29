@@ -3,7 +3,7 @@ import { createContext, useContext, useMemo, useState } from "react";
 import {
   format, startOfMonth, isSameMonth, subMonths,
   startOfDay, endOfDay, startOfWeek, endOfWeek,
-  isWithinInterval, eachDayOfInterval, subDays, isToday, isYesterday,
+  isWithinInterval, eachDayOfInterval, subDays, isToday, isYesterday, differenceInCalendarDays,
 } from "date-fns";
 import { Plus, Trash2, Pencil, ChevronLeft, ChevronRight, Search, X, ShoppingBag, Check, Loader2, ArrowDownLeft, ArrowUpRight, HandCoins } from "lucide-react";
 import { toast } from "sonner";
@@ -50,6 +50,8 @@ export const Route = createFileRoute("/_authenticated/expenses")({
 });
 
 type Tab = "log" | "pacing" | "analytics" | "planned";
+type PlanPeriod = "month" | "week";
+const WEEK_OPTS = { weekStartsOn: 1 as const }; // weeks run Monday to Sunday
 type PeriodType = "today" | "week" | "month" | "last_month" | "all";
 
 const CURRENCY = "Birr";
@@ -138,6 +140,16 @@ function ExpensesPage() {
   }, [budgetData]);
   const monthlyBudget = useMemo(() => Object.values(categoryBudgets).reduce((s, v) => s + v, 0), [categoryBudgets]);
 
+  // Weekly plan: its own limits per category, saved on the user's account
+  const { value: weeklyRaw, save: saveWeeklyBudgets } = useUserSetting<Record<string, number>>("weekly-category-budgets", NO_BUDGETS);
+  const weeklyBudgets = useMemo(
+    () => Object.fromEntries(Object.entries(weeklyRaw).map(([k, v]) => [k, Number(v)]).filter(([, v]) => (v as number) > 0)) as Record<string, number>,
+    [weeklyRaw]
+  );
+  const weeklyBudget = useMemo(() => Object.values(weeklyBudgets).reduce((s, v) => s + v, 0), [weeklyBudgets]);
+  // Which plan the Planned Purchases tab shows (so "Edit plan" from pacing opens the right one)
+  const [planPeriod, setPlanPeriod] = useState<PlanPeriod>("month");
+
   const now = useMemo(() => new Date(), []);
   const monthStart = startOfMonth(now);
   const lastMonthStart = startOfMonth(subMonths(now, 1));
@@ -151,6 +163,16 @@ function ExpensesPage() {
     for (const e of thisMonthExpenses) m[e.category] = (m[e.category] ?? 0) + Number(e.amount);
     return m;
   }, [thisMonthExpenses]);
+
+  const weekStart = useMemo(() => startOfWeek(now, WEEK_OPTS), [now]);
+  const spentByCategoryThisWeek = useMemo(() => {
+    const m: Record<string, number> = {};
+    for (const e of expenses) {
+      const d = new Date(e.occurred_at);
+      if (d >= weekStart && d <= endOfDay(now)) m[e.category] = (m[e.category] ?? 0) + Number(e.amount);
+    }
+    return m;
+  }, [expenses, weekStart, now]);
 
   const handleDeleteExpense = (id: string) => {
     del.mutate(id, {
@@ -198,8 +220,15 @@ function ExpensesPage() {
           monthlyBudget={monthlyBudget}
           categoryBudgets={categoryBudgets}
           spentByCategory={spentByCategoryThisMonth}
+          weeklyBudget={weeklyBudget}
+          weeklyBudgets={weeklyBudgets}
+          spentByCategoryWeek={spentByCategoryThisWeek}
+          weekStart={weekStart}
           lastMonthStart={lastMonthStart}
-          onSetupBudget={() => setActiveTab("planned")}
+          onSetupBudget={(period) => {
+            setPlanPeriod(period);
+            setActiveTab("planned");
+          }}
         />
       )}
 
@@ -218,6 +247,15 @@ function ExpensesPage() {
           categoryBudgets={categoryBudgets}
           monthlyBudget={monthlyBudget}
           spentByCategory={spentByCategoryThisMonth}
+          weeklyBudgets={weeklyBudgets}
+          spentByCategoryWeek={spentByCategoryThisWeek}
+          period={planPeriod}
+          onPeriodChange={setPlanPeriod}
+          onSaveWeekly={(next, done) => {
+            saveWeeklyBudgets(next);
+            toast.success("Weekly plan saved");
+            done();
+          }}
           plannedPurchases={plannedPurchases}
           savingBudgets={upsertBudgets.isPending}
           onSaveBudgets={(next, done) =>
@@ -707,25 +745,51 @@ function ExpenseRow({ e, showTime, showDate, onDelete, disabled }: { e: Expense;
 
 // ─── Tab 2: Budget pacing ────────────────────────────────────────────────────
 
-function PacingTab({
-  now,
-  expenses,
-  monthlyBudget,
-  categoryBudgets,
-  spentByCategory,
-  lastMonthStart,
-  onSetupBudget,
-}: {
+function PeriodSwitch({ value, onChange, labels }: { value: PlanPeriod; onChange: (p: PlanPeriod) => void; labels: [string, string] }) {
+  return (
+    <div className="inline-flex rounded-xl border border-white/10 bg-white/[0.02] p-1 text-xs">
+      {(["month", "week"] as const).map((p, i) => (
+        <button
+          key={p}
+          onClick={() => onChange(p)}
+          className={cn(
+            "rounded-lg px-3 py-1.5 font-semibold transition",
+            value === p ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
+          )}
+        >
+          {labels[i]}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function PacingTab(props: {
   now: Date;
   expenses: Expense[];
   monthlyBudget: number;
   categoryBudgets: Record<string, number>;
   spentByCategory: Record<string, number>;
+  weeklyBudget: number;
+  weeklyBudgets: Record<string, number>;
+  spentByCategoryWeek: Record<string, number>;
+  weekStart: Date;
   lastMonthStart: Date;
-  onSetupBudget: () => void;
+  onSetupBudget: (period: PlanPeriod) => void;
 }) {
-  const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
-  const currentDay = now.getDate();
+  const [period, setPeriod] = useState<PlanPeriod>("month");
+  const isWeek = period === "week";
+  const { now, expenses, lastMonthStart, weekStart } = props;
+  // Everything below works the same for a month or a week
+  const monthlyBudget = isWeek ? props.weeklyBudget : props.monthlyBudget;
+  const categoryBudgets = isWeek ? props.weeklyBudgets : props.categoryBudgets;
+  const spentByCategory = isWeek ? props.spentByCategoryWeek : props.spentByCategory;
+  const onSetupBudget = () => props.onSetupBudget(period);
+  const periodWord = isWeek ? "week" : "month";
+  const periodName = isWeek ? "the week" : format(now, "MMMM");
+
+  const daysInMonth = isWeek ? 7 : new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+  const currentDay = isWeek ? differenceInCalendarDays(now, weekStart) + 1 : now.getDate();
   const daysLeft = daysInMonth - currentDay + 1; // including today
   const spent = Object.values(spentByCategory).reduce((s, v) => s + v, 0);
   const remaining = monthlyBudget - spent;
@@ -736,26 +800,43 @@ function PacingTab({
   const perDayLeft = daysLeft > 0 ? Math.max(remaining, 0) / daysLeft : 0;
   const plannedPerDay = monthlyBudget / daysInMonth;
 
-  // Fair comparison: last month up to the same day-of-month
+  // Fair comparison: the previous month/week up to the same point
   const lastMonthSamePoint = useMemo(() => {
-    const end = endOfDay(new Date(lastMonthStart.getFullYear(), lastMonthStart.getMonth(), Math.min(currentDay, new Date(lastMonthStart.getFullYear(), lastMonthStart.getMonth() + 1, 0).getDate())));
+    let start: Date;
+    let end: Date;
+    if (isWeek) {
+      start = subDays(weekStart, 7);
+      end = endOfDay(subDays(weekStart, 7 - (currentDay - 1)));
+    } else {
+      start = lastMonthStart;
+      end = endOfDay(new Date(lastMonthStart.getFullYear(), lastMonthStart.getMonth(), Math.min(currentDay, new Date(lastMonthStart.getFullYear(), lastMonthStart.getMonth() + 1, 0).getDate())));
+    }
     return expenses
-      .filter((e) => isWithinInterval(new Date(e.occurred_at), { start: lastMonthStart, end }))
+      .filter((e) => isWithinInterval(new Date(e.occurred_at), { start, end }))
       .reduce((s, e) => s + Number(e.amount), 0);
-  }, [expenses, lastMonthStart, currentDay]);
+  }, [expenses, lastMonthStart, weekStart, currentDay, isWeek]);
   const vsLast = spent - lastMonthSamePoint;
+
+  const switcher = (
+    <div className="flex justify-end">
+      <PeriodSwitch value={period} onChange={setPeriod} labels={["This month", "This week"]} />
+    </div>
+  );
 
   if (monthlyBudget <= 0) {
     return (
-      <div className="glass-card mx-auto max-w-xl rounded-3xl p-8 text-center space-y-3">
-        <h2 className="font-display text-lg font-semibold text-foreground">Set a monthly budget to start pacing</h2>
-        <p className="text-sm text-muted-foreground">
-          Give each category a monthly limit and this page will tell you how much you can safely spend each day.
-        </p>
-        <p className="text-xs text-muted-foreground">
-          So far in {format(now, "MMMM")} you've spent <span className="font-semibold text-foreground">{money(spent)} {CURRENCY}</span>.
-        </p>
-        <Button onClick={onSetupBudget} className="mt-2">Set up my budget plan</Button>
+      <div className="space-y-4">
+        {switcher}
+        <div className="glass-card mx-auto max-w-xl rounded-3xl p-8 text-center space-y-3">
+          <h2 className="font-display text-lg font-semibold text-foreground">Set a {isWeek ? "weekly" : "monthly"} budget to start pacing</h2>
+          <p className="text-sm text-muted-foreground">
+            Give each category a {isWeek ? "weekly" : "monthly"} limit and this page will tell you how much you can safely spend each day.
+          </p>
+          <p className="text-xs text-muted-foreground">
+            So far {isWeek ? "this week" : `in ${format(now, "MMMM")}`} you've spent <span className="font-semibold text-foreground">{money(spent)} {CURRENCY}</span>.
+          </p>
+          <Button onClick={onSetupBudget} className="mt-2">Set up my {isWeek ? "weekly" : "monthly"} plan</Button>
+        </div>
       </div>
     );
   }
@@ -765,17 +846,17 @@ function PacingTab({
 
   const headline =
     remaining < 0
-      ? `You're ${money(Math.abs(remaining))} ${CURRENCY} over this month's budget.`
-      : `You can spend about ${money(perDayLeft, 0)} ${CURRENCY} a day for the rest of ${format(now, "MMMM")}.`;
+      ? `You're ${money(Math.abs(remaining))} ${CURRENCY} over this ${periodWord}'s budget.`
+      : `You can spend about ${money(perDayLeft, 0)} ${CURRENCY} a day for the rest of ${periodName}.`;
 
   const explanation =
     status === "on_track"
-      ? `Nice — you've used ${spentPct.toFixed(0)}% of your budget and ${elapsedPct.toFixed(0)}% of the month has passed.`
+      ? `Nice — you've used ${spentPct.toFixed(0)}% of your budget and ${elapsedPct.toFixed(0)}% of the ${periodWord} has passed.`
       : status === "high"
-        ? `You're spending a little faster than planned: ${spentPct.toFixed(0)}% of the budget used with ${elapsedPct.toFixed(0)}% of the month gone.`
+        ? `You're spending a little faster than planned: ${spentPct.toFixed(0)}% of the budget used with ${elapsedPct.toFixed(0)}% of the ${periodWord} gone.`
         : remaining < 0
           ? "Try to keep the remaining days to essentials."
-          : `You're spending faster than planned: ${spentPct.toFixed(0)}% of the budget used with only ${elapsedPct.toFixed(0)}% of the month gone.`;
+          : `You're spending faster than planned: ${spentPct.toFixed(0)}% of the budget used with only ${elapsedPct.toFixed(0)}% of the ${periodWord} gone.`;
 
   const categories = Object.keys(categoryBudgets)
     .map((cat) => {
@@ -788,6 +869,7 @@ function PacingTab({
 
   return (
     <div className="space-y-6">
+      {switcher}
       {/* Hero */}
       <div
         className={cn(
@@ -828,7 +910,7 @@ function PacingTab({
             <span>
               Spent <strong className="text-foreground">{money(spent)}</strong> of {money(monthlyBudget)} {CURRENCY}
             </span>
-            <span>Day {currentDay} of {daysInMonth}</span>
+            <span>{isWeek ? `${format(now, "EEEE")} · day ${currentDay} of 7` : `Day ${currentDay} of ${daysInMonth}`}</span>
           </div>
         </div>
       </div>
@@ -850,7 +932,7 @@ function PacingTab({
         <Tile
           label="If you keep this pace"
           value={`${money(projected)} ${CURRENCY}`}
-          hint={projected <= monthlyBudget ? `${money(monthlyBudget - projected)} under budget by month end` : `${money(projected - monthlyBudget)} over budget by month end`}
+          hint={projected <= monthlyBudget ? `${money(monthlyBudget - projected)} under budget by ${periodWord} end` : `${money(projected - monthlyBudget)} over budget by ${periodWord} end`}
           tone={projected <= monthlyBudget ? "good" : "bad"}
         />
       </div>
@@ -858,10 +940,10 @@ function PacingTab({
       {/* Per-category pacing */}
       <div className="glass-card rounded-3xl p-5 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-sm font-semibold text-foreground">By category this month</h3>
+          <h3 className="text-sm font-semibold text-foreground">By category this {periodWord}</h3>
           <div className="flex items-center gap-3 text-xs text-muted-foreground">
             <span>
-              {vsLast >= 0 ? `${money(vsLast)} more` : `${money(Math.abs(vsLast))} less`} than this point last month
+              {vsLast >= 0 ? `${money(vsLast)} more` : `${money(Math.abs(vsLast))} less`} than this point last {periodWord}
             </span>
             <button onClick={onSetupBudget} className="font-medium text-primary hover:underline">Edit plan</button>
           </div>
@@ -1152,9 +1234,14 @@ function AnalyticsTab({
 // ─── Tab 4: Planned purchases + category plan ────────────────────────────────
 
 function PlannedTab({
-  categoryBudgets,
-  monthlyBudget,
-  spentByCategory,
+  categoryBudgets: monthlyBudgets,
+  monthlyBudget: monthlyTotal,
+  spentByCategory: spentThisMonth,
+  weeklyBudgets,
+  spentByCategoryWeek,
+  period,
+  onPeriodChange,
+  onSaveWeekly,
   plannedPurchases,
   savingBudgets,
   onSaveBudgets,
@@ -1165,6 +1252,11 @@ function PlannedTab({
   categoryBudgets: Record<string, number>;
   monthlyBudget: number;
   spentByCategory: Record<string, number>;
+  weeklyBudgets: Record<string, number>;
+  spentByCategoryWeek: Record<string, number>;
+  period: PlanPeriod;
+  onPeriodChange: (p: PlanPeriod) => void;
+  onSaveWeekly: (next: Record<string, number>, done: () => void) => void;
   plannedPurchases: PlannedPurchase[];
   savingBudgets: boolean;
   onSaveBudgets: (next: Record<string, number>, done: () => void) => void;
@@ -1172,6 +1264,11 @@ function PlannedTab({
   onBuy: (item: PlannedPurchase) => void;
   onDelete: (id: string) => void;
 }) {
+  const isWeek = period === "week";
+  // The card shows (and edits) whichever plan is selected
+  const categoryBudgets = isWeek ? weeklyBudgets : monthlyBudgets;
+  const monthlyBudget = Object.values(categoryBudgets).reduce((s, v) => s + v, 0);
+  const spentByCategory = isWeek ? spentByCategoryWeek : spentThisMonth;
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<Record<string, string>>({});
   const [name, setName] = useState("");
@@ -1181,9 +1278,9 @@ function PlannedTab({
   // Every category the user can budget: built-in + their own + any that already has a budget
   const budgetCategories = useMemo(() => {
     const out = [...categories];
-    for (const c of Object.keys(categoryBudgets)) if (!out.includes(c)) out.push(c);
+    for (const c of [...Object.keys(monthlyBudgets), ...Object.keys(weeklyBudgets)]) if (!out.includes(c)) out.push(c);
     return out;
-  }, [categories, categoryBudgets]);
+  }, [categories, monthlyBudgets, weeklyBudgets]);
 
   const startEdit = () => {
     const d: Record<string, string> = {};
@@ -1200,7 +1297,20 @@ function PlannedTab({
       const n = parseFloat(v);
       if (!isNaN(n) && n > 0) next[k] = n;
     }
-    onSaveBudgets(next, () => setEditing(false));
+    if (isWeek) onSaveWeekly(next, () => setEditing(false));
+    else onSaveBudgets(next, () => setEditing(false));
+  };
+
+  /** A month is about 4.35 weeks: split each monthly limit into a weekly one. */
+  const fillFromMonthly = () => {
+    const d: Record<string, string> = {};
+    budgetCategories.forEach((c) => (d[c] = monthlyBudgets[c] ? String(Math.round((monthlyBudgets[c] * 12) / 52)) : draft[c] ?? ""));
+    setDraft(d);
+  };
+
+  const switchPeriod = (p: PlanPeriod) => {
+    setEditing(false);
+    onPeriodChange(p);
   };
 
   const addPurchase = (e: React.FormEvent) => {
@@ -1217,22 +1327,23 @@ function PlannedTab({
   const bought = plannedPurchases.filter((p) => p.purchased);
   const pendingTotal = pending.reduce((s, p) => s + Number(p.amount), 0);
   const spentTotal = Object.values(spentByCategory).reduce((s, v) => s + v, 0);
-  const leftThisMonth = monthlyBudget - spentTotal;
+  const leftThisMonth = monthlyTotal - Object.values(spentThisMonth).reduce((s, v) => s + v, 0);
 
   return (
     <div className="grid gap-6 lg:grid-cols-2 items-start">
       {/* Category plan */}
       <div className="glass-card rounded-3xl p-5 sm:p-6 space-y-4">
+        <PeriodSwitch value={period} onChange={switchPeriod} labels={["Monthly", "Weekly"]} />
         <div className="flex items-start justify-between gap-3">
           <div>
-            <h2 className="font-display text-lg font-semibold text-foreground">Monthly category plan</h2>
+            <h2 className="font-display text-lg font-semibold text-foreground">{isWeek ? "Weekly" : "Monthly"} category plan</h2>
             <p className="text-xs text-muted-foreground">
               {editing ? (
                 <>New total: <strong className="text-foreground">{money(draftTotal)} {CURRENCY}</strong></>
               ) : monthlyBudget > 0 ? (
-                <>Total budget: <strong className="text-foreground">{money(monthlyBudget)} {CURRENCY}</strong> a month</>
+                <>Total budget: <strong className="text-foreground">{money(monthlyBudget)} {CURRENCY}</strong> a {isWeek ? "week" : "month"}</>
               ) : (
-                "No budget yet — set a limit for the categories you want to track."
+                isWeek ? "No weekly budget yet. Set a limit per week for the categories you want to track." : "No budget yet — set a limit for the categories you want to track."
               )}
             </p>
           </div>
@@ -1245,12 +1356,17 @@ function PlannedTab({
 
         {editing ? (
           <div className="space-y-3">
+            {isWeek && Object.keys(monthlyBudgets).length > 0 && (
+              <button onClick={fillFromMonthly} className="text-xs font-medium text-primary hover:underline">
+                Fill from monthly plan (monthly limit ÷ 4.33)
+              </button>
+            )}
             <div className="divide-y divide-white/5">
               {budgetCategories.map((c) => (
                 <div key={c} className="flex items-center justify-between gap-3 py-2">
                   <div className="min-w-0">
                     <p className="text-sm font-medium text-foreground">{c}</p>
-                    <p className="text-[11px] text-muted-foreground">Spent this month: {money(spentByCategory[c] ?? 0, 0)}</p>
+                    <p className="text-[11px] text-muted-foreground">Spent this {isWeek ? "week" : "month"}: {money(spentByCategory[c] ?? 0, 0)}</p>
                   </div>
                   <div className="flex items-center gap-1.5">
                     <Input
@@ -1298,7 +1414,7 @@ function PlannedTab({
             })}
           </ul>
         ) : (
-          <Button onClick={startEdit} className="w-full">Set up my budget plan</Button>
+          <Button onClick={startEdit} className="w-full">Set up my {isWeek ? "weekly" : "monthly"} plan</Button>
         )}
       </div>
 
@@ -1310,7 +1426,7 @@ function PlannedTab({
             {pending.length > 0 ? (
               <>
                 {pending.length} planned · <strong className="text-foreground">{money(pendingTotal)} {CURRENCY}</strong>
-                {monthlyBudget > 0 && (
+                {monthlyTotal > 0 && (
                   <span className={cn(pendingTotal > leftThisMonth && "text-destructive")}>
                     {" "}· {money(Math.max(leftThisMonth, 0))} left in this month's budget
                   </span>
