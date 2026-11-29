@@ -210,7 +210,19 @@ Remember: you know the user's life. Make them feel heard, understood and support
 
 // ─── Gemini call ─────────────────────────────────────────────────────────────
 
-const MODELS = ["gemini-flash-latest", "gemini-flash-lite-latest", "gemini-2.0-flash"];
+const MODELS = ["gemini-flash-latest", "gemini-flash-lite-latest", "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"];
+
+/**
+ * Ways to make a model answer without a long "thinking" pause. Models differ in
+ * which setting they accept (older ones: thinkingBudget, newer ones: thinkingLevel),
+ * so we try them in order and remember what worked for each model.
+ */
+const THINKING_OPTIONS: (Record<string, unknown> | null)[] = [
+  { thinkingConfig: { thinkingBudget: 0 } },
+  { thinkingConfig: { thinkingLevel: "low" } },
+  null, // no setting at all
+];
+const workingThinkingOption = new Map<string, number>();
 /** Only the latest turns are sent; older context comes from the memory section of the prompt. */
 const MAX_TURNS_SENT = 14;
 /** If a model hasn't started answering by then, move on to the next one. */
@@ -237,14 +249,20 @@ export async function streamGemini(
   let lastError: Error | null = null;
 
   for (const model of MODELS) {
-    // Thinking makes answers start much later; switch it off for chat.
-    // Some models don't accept the setting, so retry once without it.
-    for (const withThinkingOff of [true, false]) {
+    // Thinking makes answers start much later; turn it down for chat.
+    // If a model rejects a setting (HTTP 400), try the next one.
+    const startAt = workingThinkingOption.get(model) ?? 0;
+    for (let opt = startAt; opt < THINKING_OPTIONS.length; opt++) {
       try {
-        return await streamFromModel(model, contents, systemPrompt, withThinkingOff, onText, signal);
+        const reply = await streamFromModel(model, contents, systemPrompt, THINKING_OPTIONS[opt], onText, signal);
+        workingThinkingOption.set(model, opt);
+        return reply;
       } catch (err) {
         if (signal?.aborted) throw err;
-        if (err instanceof ThinkingConfigRejected && withThinkingOff) continue;
+        if (err instanceof ThinkingConfigRejected) {
+          lastError = new Error(err.message);
+          continue;
+        }
         if (err instanceof RetryNextModel) {
           lastError = err;
           break;
@@ -263,7 +281,7 @@ async function streamFromModel(
   model: string,
   contents: { role: string; parts: { text: string }[] }[],
   systemPrompt: string,
-  thinkingOff: boolean,
+  generationConfig: Record<string, unknown> | null,
   onText: (textSoFar: string) => void,
   signal?: AbortSignal
 ): Promise<string> {
@@ -287,7 +305,7 @@ async function streamFromModel(
         body: JSON.stringify({
           contents,
           systemInstruction: { parts: [{ text: systemPrompt }] },
-          ...(thinkingOff ? { generationConfig: { thinkingConfig: { thinkingBudget: 0 } } } : {}),
+          ...(generationConfig ? { generationConfig } : {}),
         }),
         signal: ctrl.signal,
       });
@@ -299,12 +317,15 @@ async function streamFromModel(
     if (!res.ok || !res.body) {
       const errData = await res.json().catch(() => ({}));
       const errMsg: string = errData?.error?.message || `HTTP ${res.status} ${res.statusText}`;
-      if (res.status === 400 && thinkingOff && /thinking/i.test(errMsg)) throw new ThinkingConfigRejected(errMsg);
+      // A 400 with a thinking setting usually means this model doesn't accept that setting
+      if (res.status === 400 && generationConfig) throw new ThinkingConfigRejected(errMsg);
       if (res.status === 429 || errMsg.includes("RESOURCE_EXHAUSTED") || errMsg.includes("Quota")) {
         throw new RetryNextModel(
           "Gemini's free-tier limit was reached. Please wait a minute and try again, or use a fresh key from https://aistudio.google.com/app/apikey."
         );
       }
+      // 404 = this model name isn't available (retired or renamed): try the next one
+      if (res.status === 404) throw new RetryNextModel(errMsg);
       // 500/503 = Google's servers are busy or overloaded: try the next model instead of failing.
       if (res.status >= 500 || errMsg.toLowerCase().includes("overloaded") || errMsg.includes("UNAVAILABLE")) {
         throw new RetryNextModel("Gemini is busy right now (Google's servers are overloaded). Please try again in a moment.");
