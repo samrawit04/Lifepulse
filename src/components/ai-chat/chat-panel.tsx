@@ -12,6 +12,7 @@ import {
   Trash2,
   CalendarCheck,
   Loader2,
+  Square,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { WEEKLY_REVIEW_PROMPT, type ChatMessage } from "@/lib/gemini";
@@ -28,6 +29,9 @@ interface ChatPanelProps {
   messagesLoading: boolean;
   input: string;
   loading: boolean;
+  /** The reply has started streaming in. */
+  replyStarted?: boolean;
+  onStop?: () => void;
   error: string | null;
   onInputChange: (v: string) => void;
   onSend: (text?: string) => void;
@@ -141,6 +145,8 @@ export function ChatPanel({
   messagesLoading,
   input,
   loading,
+  replyStarted = false,
+  onStop,
   error,
   onInputChange,
   onSend,
@@ -155,7 +161,8 @@ export function ChatPanel({
   const [showHistory, setShowHistory] = useState(false);
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+    // Instant scroll while words stream in (smooth scrolling on every piece feels jumpy)
+    bottomRef.current?.scrollIntoView({ behavior: loading ? "auto" : "smooth", block: "end" });
   }, [messages, loading]);
 
   useEffect(() => {
@@ -309,7 +316,7 @@ export function ChatPanel({
               <Message key={i} msg={msg} />
             ))}
 
-            {loading && (
+            {loading && !replyStarted && (
               <div className="flex items-center gap-2">
                 <img src="/logo.png" alt="AI" className="mt-1 h-6 w-6 flex-shrink-0 rounded-lg border border-emerald-500/20 object-cover shadow-sm" />
                 <div className="flex items-center gap-1.5 rounded-2xl rounded-tl-sm border border-green-100 bg-white px-4 py-3 shadow-sm">
@@ -350,20 +357,30 @@ export function ChatPanel({
                 e.target.style.height = Math.min(e.target.scrollHeight, 160) + "px";
               }}
               onKeyDown={handleKey}
-              placeholder="Ask me anything…"
-              disabled={loading}
+              placeholder={loading ? "You can type your next question…" : "Ask me anything…"}
               className="min-w-0 flex-1 resize-none bg-transparent text-base text-slate-800 outline-none placeholder:text-slate-400 disabled:opacity-50 sm:text-sm"
               style={{ maxHeight: 160 }}
             />
-            <button
-              id="ai-chat-send"
-              onClick={() => onSend()}
-              disabled={!input.trim() || loading}
-              className="grid h-8 w-8 flex-shrink-0 place-items-center rounded-xl text-white shadow-[0_4px_12px_rgba(21,128,61,0.4)] transition hover:scale-105 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:scale-100"
-              style={{ background: "linear-gradient(135deg, #15803d, #16a34a)" }}
-            >
-              <Send className="h-3.5 w-3.5" />
-            </button>
+            {loading ? (
+              <button
+                id="ai-chat-stop"
+                onClick={() => onStop?.()}
+                title="Stop answering"
+                className="grid h-8 w-8 flex-shrink-0 place-items-center rounded-xl bg-slate-800 text-white transition hover:bg-slate-700"
+              >
+                <Square className="h-3 w-3 fill-current" />
+              </button>
+            ) : (
+              <button
+                id="ai-chat-send"
+                onClick={() => onSend()}
+                disabled={!input.trim()}
+                className="grid h-8 w-8 flex-shrink-0 place-items-center rounded-xl text-white shadow-[0_4px_12px_rgba(21,128,61,0.4)] transition hover:scale-105 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:scale-100"
+                style={{ background: "linear-gradient(135deg, #15803d, #16a34a)" }}
+              >
+                <Send className="h-3.5 w-3.5" />
+              </button>
+            )}
           </div>
           <p className="mt-1.5 hidden text-center text-[10px] text-slate-400 sm:block">Powered by Gemini · Enter to send · Shift+Enter for new line</p>
         </div>

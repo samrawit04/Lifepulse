@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useItems } from "@/hooks/use-lifeos";
 import { useExpenses } from "@/hooks/use-expenses";
 import { apiClient, type ChatConversation, type StoredChatMessage } from "@/integrations/api/client";
-import { WEEKLY_REVIEW_PROMPT, askGemini, buildSystemPrompt, type ChatMessage } from "@/lib/gemini";
+import { WEEKLY_REVIEW_PROMPT, buildSystemPrompt, streamGemini, type ChatMessage } from "@/lib/gemini";
 import { format } from "date-fns";
 import { ChatBubbleButton } from "./chat-bubble";
 import { ChatPanel } from "./chat-panel";
@@ -11,6 +11,7 @@ import { useIsMobile } from "@/hooks/use-mobile";
 
 const CHATS_KEY = ["ai-chats"] as const;
 const messagesKey = (id: string) => ["ai-chat-messages", id] as const;
+const MEMORY_KEY = ["ai-chat-memory"] as const;
 
 function titleFrom(text: string) {
   const t = text.replace(/\s+/g, " ").trim();
@@ -26,7 +27,9 @@ export function AiChat() {
   const [open, setOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [activeId, setActiveId] = useState<string | null>(null);
-  const [draftMessages, setDraftMessages] = useState<ChatMessage[]>([]);
+  // The turn being answered right now: shown instantly, saved once the reply is done
+  const [liveTurn, setLiveTurn] = useState<{ user: string; reply: string } | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -52,9 +55,17 @@ export function AiChat() {
     staleTime: Infinity,
   });
 
+  // Memory from other conversations: loaded once when the panel opens, not on every message
+  const memoryQuery = useQuery({
+    queryKey: MEMORY_KEY,
+    queryFn: () => apiClient.chats.recentMessages(40),
+    enabled: open,
+    staleTime: 5 * 60_000,
+  });
+
   // Reopen the most recent conversation the first time the panel opens
   useEffect(() => {
-    if (open && activeId === null && conversations.data && conversations.data.length > 0 && draftMessages.length === 0) {
+    if (open && activeId === null && conversations.data && conversations.data.length > 0 && !liveTurn) {
       setActiveId(conversations.data[0].id);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -82,12 +93,13 @@ export function AiChat() {
     };
   }, [open, isMobile]);
 
-  const messages: ChatMessage[] = activeId
-    ? (activeMessages.data ?? []).map((m) => ({ role: m.role, text: m.text }))
-    : draftMessages;
+  const savedMessages: ChatMessage[] = activeId ? (activeMessages.data ?? []).map((m) => ({ role: m.role, text: m.text })) : [];
+  const messages: ChatMessage[] = liveTurn
+    ? [...savedMessages, { role: "user", text: liveTurn.user }, ...(liveTurn.reply ? [{ role: "model" as const, text: liveTurn.reply }] : [])]
+    : savedMessages;
 
-  const appendLocal = (convId: string, msg: StoredChatMessage) => {
-    qc.setQueryData<StoredChatMessage[]>(messagesKey(convId), (old = []) => [...old, msg]);
+  const appendLocal = (convId: string, ...msgs: StoredChatMessage[]) => {
+    qc.setQueryData<StoredChatMessage[]>(messagesKey(convId), (old = []) => [...old, ...msgs]);
   };
 
   const send = useCallback(
@@ -100,48 +112,74 @@ export function AiChat() {
       setInput("");
       setError(null);
       setLoading(true);
+      setLiveTurn({ user: shown, reply: "" }); // show the message right away
 
-      let convId = activeId;
-      const history: ChatMessage[] = [...messages, { role: "user", text }];
-      const shownHistory: ChatMessage[] = [...messages, { role: "user", text: shown }];
+      const history: ChatMessage[] = [...savedMessages, { role: "user", text }];
+      const memory = (memoryQuery.data ?? [])
+        .filter((m) => m.conversation_id !== activeId)
+        .slice(-12)
+        .map((m) => ({ role: m.role, text: m.text }));
 
-      try {
-        // Create the conversation on the first message
+      // Save in the background while Gemini answers
+      const saving = (async () => {
+        let convId = activeId;
         if (!convId) {
-          setDraftMessages(shownHistory);
           const conv = await apiClient.chats.create(isReview ? `Weekly review · ${format(new Date(), "MMM d")}` : titleFrom(text));
           convId = conv.id;
           qc.setQueryData<StoredChatMessage[]>(messagesKey(conv.id), []);
           qc.setQueryData<ChatConversation[]>(CHATS_KEY, (old = []) => [conv, ...old]);
           setActiveId(conv.id);
-          setDraftMessages([]);
         }
-
         const savedUser = await apiClient.chats.addMessage(convId, "user", shown);
-        appendLocal(convId, savedUser);
+        return { convId, savedUser };
+      })();
+      saving.catch(() => {}); // handled below
 
-        // Memory: latest messages from *other* conversations
-        const recent = await apiClient.chats.recentMessages(40).catch(() => [] as StoredChatMessage[]);
-        const memory = recent.filter((m) => m.conversation_id !== convId).slice(-30).map((m) => ({ role: m.role, text: m.text }));
+      const abort = new AbortController();
+      abortRef.current = abort;
+      let reply = "";
+      try {
+        reply = await streamGemini(
+          history,
+          buildSystemPrompt(items, expenses, memory),
+          (soFar) => {
+            reply = soFar;
+            setLiveTurn({ user: shown, reply: soFar });
+          },
+          abort.signal
+        );
+      } catch (err: unknown) {
+        if (!abort.signal.aborted) setError(err instanceof Error ? err.message : "Something went wrong. Please try again.");
+      }
 
-        const reply = await askGemini(history, buildSystemPrompt(items, expenses, memory));
-        const savedReply = await apiClient.chats.addMessage(convId, "model", reply);
-        appendLocal(convId, savedReply);
+      try {
+        const { convId, savedUser } = await saving;
+        if (reply.trim()) {
+          const savedReply = await apiClient.chats.addMessage(convId, "model", reply);
+          appendLocal(convId, savedUser, savedReply);
+        } else {
+          appendLocal(convId, savedUser);
+        }
         qc.invalidateQueries({ queryKey: CHATS_KEY });
+        qc.invalidateQueries({ queryKey: MEMORY_KEY });
         if (!open) setHasUnread(true);
       } catch (err: unknown) {
-        setError(err instanceof Error ? err.message : "Something went wrong. Please try again.");
+        setError((prev) => prev ?? (err instanceof Error ? `Couldn't save this chat: ${err.message}` : "Couldn't save this chat."));
       } finally {
+        setLiveTurn(null);
         setLoading(false);
+        abortRef.current = null;
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [input, loading, activeId, messages, items, expenses, open]
+    [input, loading, activeId, savedMessages, items, expenses, open, memoryQuery.data]
   );
 
+  const stop = () => abortRef.current?.abort();
+
   const newChat = () => {
+    if (loading) return;
     setActiveId(null);
-    setDraftMessages([]);
     setError(null);
     setInput("");
   };
@@ -168,10 +206,13 @@ export function AiChat() {
       messagesLoading={!!activeId && activeMessages.isLoading}
       input={input}
       loading={loading}
+      replyStarted={!!liveTurn?.reply}
+      onStop={stop}
       error={error}
       onInputChange={setInput}
       onSend={send}
       onSelect={(id) => {
+        if (loading) return;
         setActiveId(id);
         setError(null);
       }}
