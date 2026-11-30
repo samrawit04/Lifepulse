@@ -17,6 +17,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ConfirmDeleteDialog } from "@/components/ui/confirm-delete-dialog";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 
 export const Route = createFileRoute("/_authenticated/books")({
   component: BooksPage,
@@ -176,21 +177,109 @@ function Cover({ book, className }: { book: SavedBook; className?: string }) {
   );
 }
 
-function BookCard({ book, badge, progress, onOpen }: { book: SavedBook; badge?: ReactNode; progress?: number; onOpen: () => void }) {
+function BookCard({
+  book,
+  badge,
+  progress,
+  onOpen,
+  canSave = true,
+  fill = false,
+}: {
+  book: SavedBook;
+  badge?: ReactNode;
+  progress?: number;
+  onOpen: () => void;
+  canSave?: boolean;
+  fill?: boolean;
+}) {
   return (
-    <button onClick={onOpen} className="group w-32 shrink-0 snap-start text-left sm:w-36">
-      <div className="relative transition duration-300 group-hover:-translate-y-1">
-        <Cover book={book} />
-        {badge && <div className="absolute left-1.5 top-1.5">{badge}</div>}
-        {progress !== undefined && (
-          <div className="absolute inset-x-1.5 bottom-1.5 h-1 overflow-hidden rounded-full bg-black/40">
-            <div className="h-full rounded-full bg-primary" style={{ width: `${Math.round(progress * 100)}%` }} />
-          </div>
-        )}
-      </div>
-      <p className="mt-2 line-clamp-2 text-xs font-medium leading-snug text-foreground">{book.title}</p>
-      <p className="mt-0.5 truncate text-[11px] text-muted-foreground">{book.author}</p>
-    </button>
+    <div className={cn("group relative shrink-0 snap-start", fill ? "w-full" : "w-28 sm:w-32")}>
+      <button onClick={onOpen} className="block w-full text-left">
+        <div className="relative transition duration-300 group-hover:-translate-y-1">
+          <Cover book={book} />
+          {badge && <div className="absolute left-1.5 top-1.5">{badge}</div>}
+          {progress !== undefined && (
+            <div className="absolute inset-x-1.5 bottom-1.5 h-1 overflow-hidden rounded-full bg-black/40">
+              <div className="h-full rounded-full bg-primary" style={{ width: `${Math.round(progress * 100)}%` }} />
+            </div>
+          )}
+        </div>
+        <p className="mt-2 line-clamp-2 text-xs font-medium leading-snug text-foreground">{book.title}</p>
+        <p className="mt-0.5 truncate text-[11px] text-muted-foreground">{book.author}</p>
+      </button>
+      {canSave && <QuickShelf book={book} />}
+    </div>
+  );
+}
+
+/** The + on a book: save it to a shelf without opening it. */
+function QuickShelf({ book }: { book: SavedBook }) {
+  const shelves = useShelves();
+  const on = shelves.shelvesWith(book.id);
+  const saved = on.length > 0;
+  const [name, setName] = useState("");
+
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <button
+          onClick={(e) => e.stopPropagation()}
+          title={saved ? "On your shelves" : "Add to my shelves"}
+          aria-label="Add to my shelves"
+          className={cn(
+            "absolute right-1.5 top-1.5 grid h-7 w-7 place-items-center rounded-full shadow-md backdrop-blur transition group-hover:-translate-y-1",
+            saved ? "bg-primary text-primary-foreground" : "bg-black/55 text-white hover:bg-primary hover:text-primary-foreground"
+          )}
+        >
+          {saved ? <Check className="h-3.5 w-3.5" /> : <Plus className="h-4 w-4" />}
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-56 rounded-xl border-border bg-card p-1.5 text-card-foreground">
+        <p className="px-2 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Save to shelf</p>
+        <div className="max-h-56 overflow-y-auto">
+          {shelves.shelves.map((s) => {
+            const active = on.includes(s.id);
+            return (
+              <button
+                key={s.id}
+                onClick={() => {
+                  shelves.toggle(s.id, book);
+                  toast.success(active ? `Removed from ${s.name}` : `Saved to ${s.name}`);
+                }}
+                className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-muted"
+              >
+                <span className={cn("grid h-4 w-4 shrink-0 place-items-center rounded border", active ? "border-primary bg-primary text-primary-foreground" : "border-border")}>
+                  {active && <Check className="h-3 w-3" />}
+                </span>
+                <span className="truncate">{s.name}</span>
+              </button>
+            );
+          })}
+        </div>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const n = name.trim();
+            if (!n) return;
+            shelves.create(n, book);
+            toast.success(`Saved to ${n}`);
+            setName("");
+          }}
+          className="mt-1 flex items-center gap-1 border-t border-border px-1 pt-1.5"
+        >
+          <input
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            maxLength={40}
+            placeholder="New shelf"
+            className="h-8 min-w-0 flex-1 rounded-md bg-transparent px-1.5 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
+          />
+          <button type="submit" disabled={!name.trim()} className="grid h-7 w-7 place-items-center rounded-md text-primary disabled:opacity-30" aria-label="Create shelf">
+            <Plus className="h-4 w-4" />
+          </button>
+        </form>
+      </PopoverContent>
+    </Popover>
   );
 }
 
@@ -199,7 +288,7 @@ function Scroller({ children }: { children: ReactNode }) {
   const by = (dir: 1 | -1) => ref.current?.scrollBy({ left: dir * ref.current.clientWidth * 0.85, behavior: "smooth" });
   return (
     <div className="group/row relative">
-      <div ref={ref} className="flex snap-x gap-4 overflow-x-auto pb-2 scrollbar-none">{children}</div>
+      <div ref={ref} className="flex snap-x gap-3 overflow-x-auto pb-3 [scrollbar-width:thin] sm:gap-4">{children}</div>
       <button onClick={() => by(-1)} className="absolute left-1 top-[30%] hidden h-9 w-9 place-items-center rounded-full border border-border bg-card shadow-lg group-hover/row:grid" aria-label="Scroll left">
         <ChevronLeft className="h-4 w-4" />
       </button>
@@ -214,7 +303,7 @@ function RowSkeleton() {
   return (
     <div className="flex gap-4 overflow-hidden">
       {Array.from({ length: 7 }).map((_, i) => (
-        <div key={i} className="w-32 shrink-0 sm:w-36">
+        <div key={i} className="w-28 shrink-0 sm:w-32">
           <div className="aspect-[2/3] animate-pulse rounded-lg bg-muted" />
           <div className="mt-2 h-3 w-3/4 animate-pulse rounded bg-muted" />
         </div>
@@ -262,7 +351,7 @@ function ModernRow({ row, onOpen }: { row: (typeof MODERN_ROWS)[number]; onOpen:
   const q = useQuery({
     queryKey: ["books-ol", row.subject],
     queryFn: async () => {
-      const res = await fetch(`https://openlibrary.org/subjects/${row.subject}.json?limit=18&ebooks=true`);
+      const res = await fetch(`https://openlibrary.org/subjects/${row.subject}.json?limit=30&ebooks=true`);
       if (!res.ok) throw new Error("Open Library didn't respond");
       const data = await res.json();
       return (data.works ?? []) as OLWork[];
@@ -324,23 +413,37 @@ function SearchResults({ query, onOpen }: { query: string; onOpen: (b: SavedBook
         </div>
       ) : (
         <>
-          <div className="grid grid-cols-3 gap-x-4 gap-y-6 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-8">
+          <div className="grid grid-cols-3 gap-x-3 gap-y-6 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-7 xl:grid-cols-9">
             {books.map((b) => (
-              <div key={b.id} className="[&>button]:w-full">
-                <BookCard book={fromGutenberg(b)} badge={<FreeBadge />} onOpen={() => onOpen(fromGutenberg(b), b)} />
-              </div>
+              <BookCard key={b.id} fill book={fromGutenberg(b)} badge={<FreeBadge />} onOpen={() => onOpen(fromGutenberg(b), b)} />
             ))}
           </div>
-          {q.hasNextPage && (
-            <div className="mt-6 flex justify-center">
-              <Button variant="outline" onClick={() => q.fetchNextPage()} disabled={q.isFetchingNextPage} className="gap-1.5 rounded-full">
-                {q.isFetchingNextPage && <Loader2 className="h-4 w-4 animate-spin" />} Load more
-              </Button>
-            </div>
-          )}
+          {q.hasNextPage && <LoadMoreOnScroll loading={q.isFetchingNextPage} onLoad={() => q.fetchNextPage()} />}
         </>
       )}
     </section>
+  );
+}
+
+function LoadMoreOnScroll({ loading, onLoad }: { loading: boolean; onLoad: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const onLoadRef = useRef(onLoad);
+  onLoadRef.current = onLoad;
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || loading) return;
+    const obs = new IntersectionObserver(([e]) => e.isIntersecting && onLoadRef.current(), { rootMargin: "400px" });
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, [loading]);
+  return (
+    <div ref={ref} className="mt-6 flex justify-center py-4 text-xs text-muted-foreground">
+      {loading && (
+        <span className="flex items-center gap-2">
+          <Loader2 className="h-4 w-4 animate-spin" /> Loading more books…
+        </span>
+      )}
+    </div>
   );
 }
 
@@ -508,7 +611,7 @@ function ShelvesTab({ onOpen }: { onOpen: (b: SavedBook) => void }) {
           </div>
           {s.books.length === 0 ? (
             <p className="rounded-2xl border border-dashed border-border px-6 py-8 text-center text-sm text-muted-foreground">
-              Empty. Open any book and tap a shelf name to save it here.
+              Empty. Tap + on any book to save it here.
             </p>
           ) : (
             <Scroller>
@@ -1070,7 +1173,7 @@ function BooksPage() {
                   <RowHeader title="Continue reading" />
                   <Scroller>
                     {recent.map((p) => (
-                      <BookCard key={p.id} book={p} progress={p.percent} onOpen={() => read(p)} />
+                      <BookCard key={p.id} book={p} progress={p.percent} canSave={false} onOpen={() => read(p)} />
                     ))}
                   </Scroller>
                 </section>
