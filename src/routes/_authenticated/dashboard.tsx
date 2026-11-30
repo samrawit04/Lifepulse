@@ -191,44 +191,53 @@ function Dashboard() {
         </section>
       </div>
 
-      {/* Money snapshot */}
-      <section className="glass-card mt-4 rounded-2xl border border-white/5 p-5 sm:p-6 lg:mt-6">
-        <div className="mb-4 flex items-center justify-between">
-          <h2 className="flex items-center gap-2 font-display text-base font-semibold text-foreground">
-            <Wallet className="h-4 w-4 text-primary" /> Money this month
-          </h2>
-          <Link to="/expenses" className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
-            Open expenses <ArrowUpRight className="h-3.5 w-3.5" />
+      {/* Sticky Notes Section */}
+      <section className="mt-8">
+        <div className="mb-5 flex items-baseline justify-between">
+          <Link
+            to="/sticky"
+            className="group/title inline-flex items-center gap-2 font-display text-xl font-semibold text-foreground hover:text-primary transition-colors"
+          >
+            <StickyNote className="h-5 w-5 text-muted-foreground group-hover/title:text-primary transition-colors" />
+            <span>{pinnedNotes.length > 0 ? "Pinned notes" : "Recent sticky notes"}</span>
+          </Link>
+          <Link
+            to="/sticky"
+            className="group inline-flex items-center gap-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
+          >
+            Open board
+            <ArrowUpRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
           </Link>
         </div>
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
-          <Money label="Income" value={income} tone="good" />
-          <Money label="Spent" value={spent} />
-          <Money label="Balance" value={income - spent} tone={income - spent >= 0 ? "good" : "bad"} />
-          <Money label="You owe" value={iOwe} tone={iOwe > 0 ? "bad" : undefined} />
-          <Money label="Owed to you" value={owedToMe} tone={owedToMe > 0 ? "good" : undefined} className="col-span-2 md:col-span-1" />
-        </div>
-        {budgetTotal > 0 && (
-          <div className="mt-4">
-            <div className="flex items-baseline justify-between text-xs">
-              <span className="text-muted-foreground">Budget used</span>
-              <span className="tabular-nums text-foreground">
-                {money(budgetSpent)} / {money(budgetTotal)} Birr ·{" "}
-                <span className={budgetSpent > budgetTotal ? "text-destructive" : "text-emerald-500"}>
-                  {budgetSpent > budgetTotal ? `${money(budgetSpent - budgetTotal)} over` : `${money(budgetTotal - budgetSpent)} left`}
-                </span>
-              </span>
-            </div>
-            <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-muted">
-              <div
-                className={cn("h-full rounded-full", budgetSpent > budgetTotal ? "bg-destructive" : budgetSpent / budgetTotal > 0.8 ? "bg-amber-500" : "bg-primary")}
-                style={{ width: `${Math.min(100, (budgetSpent / budgetTotal) * 100)}%` }}
-              />
-            </div>
+        {(pinnedNotes.length > 0 ? pinnedNotes : recentNotes).length === 0 ? (
+          <Empty
+            text="No sticky notes yet. Head to the board and double-click anywhere to jot one down."
+            to="/sticky"
+            actionText="Open sticky board"
+          />
+        ) : (
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
+            {(pinnedNotes.length > 0 ? pinnedNotes : recentNotes).map((n, i) => (
+              <Link
+                key={n.id}
+                to="/sticky"
+                className="group relative h-28 overflow-hidden rounded-xl p-3 shadow-note sm:h-32 transition-all duration-300 hover:-translate-y-1.5 hover:rotate-0 hover:shadow-xl cursor-pointer block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                style={{
+                  background: `linear-gradient(160deg, ${noteColorCss(n.color)}, color-mix(in oklab, ${noteColorCss(n.color)} 70%, black))`,
+                  transform: `rotate(${(i % 2 === 0 ? -1 : 1) * (0.5 + (i % 3) * 0.5)}deg)`,
+                }}
+              >
+                {n.pinned && <Pin className="absolute right-2 top-2 h-3 w-3 text-black/50" />}
+                {n.title && <p className="truncate pr-4 font-display text-sm font-semibold text-black/85 group-hover:text-black transition-colors">{n.title}</p>}
+                <p className={cn("whitespace-pre-wrap pr-3 text-xs leading-snug text-black/75", n.title ? "mt-0.5 line-clamp-4" : "line-clamp-5")}>{n.content || "Empty note"}</p>
+                <div className="absolute bottom-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                  <ArrowUpRight className="h-3.5 w-3.5 text-black/60" />
+                </div>
+              </Link>
+            ))}
           </div>
         )}
       </section>
-
       {/* Notebook Pages Section (when notebook pages exist) */}
       {notebookPages.length > 0 && (
         <section className="mt-10">
@@ -280,50 +289,40 @@ function Dashboard() {
         </section>
       )}
 
-      {/* Sticky Notes Section */}
-      <section className="mt-10">
-        <div className="mb-5 flex items-baseline justify-between">
-          <Link
-            to="/sticky"
-            className="group/title inline-flex items-center gap-2 font-display text-xl font-semibold text-foreground hover:text-primary transition-colors"
-          >
-            <StickyNote className="h-5 w-5 text-muted-foreground group-hover/title:text-primary transition-colors" />
-            <span>{pinnedNotes.length > 0 ? "Pinned notes" : "Recent sticky notes"}</span>
-          </Link>
-          <Link
-            to="/sticky"
-            className="group inline-flex items-center gap-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
-          >
-            Open board
-            <ArrowUpRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+      {/* Money snapshot */}
+      <section className="glass-card mt-10 rounded-2xl border border-white/5 p-5 sm:p-6">
+        <div className="mb-4 flex items-center justify-between">
+          <h2 className="flex items-center gap-2 font-display text-base font-semibold text-foreground">
+            <Wallet className="h-4 w-4 text-primary" /> Money this month
+          </h2>
+          <Link to="/expenses" className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
+            Open expenses <ArrowUpRight className="h-3.5 w-3.5" />
           </Link>
         </div>
-        {(pinnedNotes.length > 0 ? pinnedNotes : recentNotes).length === 0 ? (
-          <Empty
-            text="No sticky notes yet. Head to the board and double-click anywhere to jot one down."
-            to="/sticky"
-            actionText="Open sticky board"
-          />
-        ) : (
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
-            {(pinnedNotes.length > 0 ? pinnedNotes : recentNotes).map((n, i) => (
-              <Link
-                key={n.id}
-                to="/sticky"
-                className="group relative h-28 overflow-hidden rounded-xl p-3 shadow-note sm:h-32 transition-all duration-300 hover:-translate-y-1.5 hover:rotate-0 hover:shadow-xl cursor-pointer block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                style={{
-                  background: `linear-gradient(160deg, ${noteColorCss(n.color)}, color-mix(in oklab, ${noteColorCss(n.color)} 70%, black))`,
-                  transform: `rotate(${(i % 2 === 0 ? -1 : 1) * (0.5 + (i % 3) * 0.5)}deg)`,
-                }}
-              >
-                {n.pinned && <Pin className="absolute right-2 top-2 h-3 w-3 text-black/50" />}
-                {n.title && <p className="truncate pr-4 font-display text-sm font-semibold text-black/85 group-hover:text-black transition-colors">{n.title}</p>}
-                <p className={cn("whitespace-pre-wrap pr-3 text-xs leading-snug text-black/75", n.title ? "mt-0.5 line-clamp-4" : "line-clamp-5")}>{n.content || "Empty note"}</p>
-                <div className="absolute bottom-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity">
-                  <ArrowUpRight className="h-3.5 w-3.5 text-black/60" />
-                </div>
-              </Link>
-            ))}
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
+          <Money label="Income" value={income} tone="good" />
+          <Money label="Spent" value={spent} />
+          <Money label="Balance" value={income - spent} tone={income - spent >= 0 ? "good" : "bad"} />
+          <Money label="You owe" value={iOwe} tone={iOwe > 0 ? "bad" : undefined} />
+          <Money label="Owed to you" value={owedToMe} tone={owedToMe > 0 ? "good" : undefined} className="col-span-2 md:col-span-1" />
+        </div>
+        {budgetTotal > 0 && (
+          <div className="mt-4">
+            <div className="flex items-baseline justify-between text-xs">
+              <span className="text-muted-foreground">Budget used</span>
+              <span className="tabular-nums text-foreground">
+                {money(budgetSpent)} / {money(budgetTotal)} Birr ·{" "}
+                <span className={budgetSpent > budgetTotal ? "text-destructive" : "text-emerald-500"}>
+                  {budgetSpent > budgetTotal ? `${money(budgetSpent - budgetTotal)} over` : `${money(budgetTotal - budgetSpent)} left`}
+                </span>
+              </span>
+            </div>
+            <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-muted">
+              <div
+                className={cn("h-full rounded-full", budgetSpent > budgetTotal ? "bg-destructive" : budgetSpent / budgetTotal > 0.8 ? "bg-amber-500" : "bg-primary")}
+                style={{ width: `${Math.min(100, (budgetSpent / budgetTotal) * 100)}%` }}
+              />
+            </div>
           </div>
         )}
       </section>
