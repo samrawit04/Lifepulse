@@ -563,21 +563,32 @@ function toBlocks(text: string): Block[] {
     });
 }
 
-const THEMES: Record<ReaderPrefs["theme"], { bg: string; fg: string; muted: string; bar: string; label: string }> = {
-  dark: { bg: "#141414", fg: "#dedad2", muted: "#8a8780", bar: "#1d1d1d", label: "Dark" },
-  sepia: { bg: "#f4ecd8", fg: "#3b2f1e", muted: "#8a7a5e", bar: "#ebe1c8", label: "Sepia" },
-  light: { bg: "#ffffff", fg: "#1c1c1c", muted: "#777777", bar: "#f3f3f3", label: "Light" },
+const THEMES: Record<ReaderPrefs["theme"], { bg: string; paper: string; fg: string; muted: string; bar: string; fold: string; label: string }> = {
+  dark: { bg: "#0f0f0f", paper: "#181818", fg: "#dedad2", muted: "#8a8780", bar: "#161616", fold: "rgba(0,0,0,.55)", label: "Dark" },
+  sepia: { bg: "#e6dbc0", paper: "#f6eedb", fg: "#3b2f1e", muted: "#8a7a5e", bar: "#ebe1c8", fold: "rgba(90,60,20,.18)", label: "Sepia" },
+  light: { bg: "#e9e9e7", paper: "#ffffff", fg: "#1c1c1c", muted: "#777777", bar: "#f3f3f3", fold: "rgba(0,0,0,.10)", label: "Light" },
 };
+
+const PAGE_GAP = 72; // space between the two pages of a spread (and between columns)
+const WORDS_PER_MINUTE = 230;
+
+/** Chapter-like headings start on a fresh page. */
+const isChapterStart = (text: string) => /^(chapter|book|part|letter|canto|act)\b/i.test(text);
 
 function Reader({ book, onClose }: { book: SavedBook; onClose: () => void }) {
   const { progress, set } = useReadingProgress();
   const { prefs, save: savePrefs } = useReaderPrefs();
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const [percent, setPercent] = useState(progress[book.id]?.percent ?? 0);
+  const viewRef = useRef<HTMLDivElement>(null);
+  const articleRef = useRef<HTMLElement>(null);
+  const [view, setView] = useState({ w: 0, h: 0 });
+  const [page, setPage] = useState(0); // first page shown (0-based)
+  const [pages, setPages] = useState(1);
+  const [headingPages, setHeadingPages] = useState<Map<number, number>>(new Map());
+  const [animate, setAnimate] = useState(false);
   const [showContents, setShowContents] = useState(false);
   const restored = useRef(false);
   const saveTimer = useRef<number | null>(null);
-  const latest = useRef(percent);
+  const latest = useRef(progress[book.id]?.percent ?? 0);
   const setRef = useRef(set);
   setRef.current = set;
 
@@ -591,18 +602,68 @@ function Reader({ book, onClose }: { book: SavedBook; onClose: () => void }) {
   });
   const blocks = useMemo(() => (text.data ? toBlocks(text.data.text) : []), [text.data]);
   const headings = useMemo(() => blocks.map((b, i) => ({ ...b, i })).filter((b) => b.kind === "heading").slice(0, 300), [blocks]);
+  const totalWords = useMemo(() => blocks.reduce((n, b) => n + b.text.split(/\s+/).length, 0), [blocks]);
   const t = THEMES[prefs.theme];
 
-  // Back to where you stopped
+  // Page geometry
+  const isMobile = view.w < 640;
+  const spread = view.w >= 1100 ? 2 : 1;
+  const margin = isMobile ? 0 : 24;
+  const padX = isMobile ? 22 : 56;
+  const padY = isMobile ? 26 : 44;
+  const stageW = Math.max(200, Math.min(view.w - margin * 2 - padX * 2, spread === 2 ? 1240 : 680));
+  const colW = (stageW - PAGE_GAP * (spread - 1)) / spread;
+  const step = colW + PAGE_GAP; // distance from one page to the next
+  const articleH = Math.max(200, view.h - margin * 2 - padY * 2 - 28); // 28px for the page-number line
+
+  // Watch the reading area size
   useLayoutEffect(() => {
-    const el = scrollRef.current;
-    if (!el || restored.current || blocks.length === 0) return;
-    restored.current = true;
-    const start = progress[book.id]?.percent ?? 0;
-    requestAnimationFrame(() => {
-      el.scrollTop = start * (el.scrollHeight - el.clientHeight);
-    });
-  }, [blocks.length, book.id, progress]);
+    const el = viewRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setView({ w: el.clientWidth, h: el.clientHeight }));
+    ro.observe(el);
+    setView({ w: el.clientWidth, h: el.clientHeight });
+    return () => ro.disconnect();
+  }, []);
+
+  // Count pages and find where each chapter starts (after layout, font size or size changes)
+  useLayoutEffect(() => {
+    const el = articleRef.current;
+    if (!el || blocks.length === 0 || view.w === 0) return;
+    const measure = () => {
+      const total = Math.max(1, Math.round((el.scrollWidth + PAGE_GAP) / step));
+      const left = el.getBoundingClientRect().left;
+      const map = new Map<number, number>();
+      for (const h of headings) {
+        const node = document.getElementById(`blk-${h.i}`);
+        if (node) map.set(h.i, Math.max(0, Math.floor((node.getBoundingClientRect().left - left + 1) / step)));
+      }
+      setPages(total);
+      setHeadingPages(map);
+      // Keep the same spot in the book
+      const target = Math.round(latest.current * (total - 1));
+      setAnimate(false);
+      setPage(Math.min(total - 1, target - (target % spread)));
+      restored.current = true;
+    };
+    measure();
+    document.fonts?.ready.then(measure).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [blocks, headings, view.w, view.h, prefs.fontSize, spread, step]);
+
+  const goTo = (p: number, smooth = true) => {
+    const clamped = Math.max(0, Math.min(pages - 1, p));
+    const aligned = clamped - (clamped % spread);
+    setAnimate(smooth);
+    setPage(aligned);
+    latest.current = pages > 1 ? aligned / (pages - 1) : 0;
+    if (saveTimer.current) window.clearTimeout(saveTimer.current);
+    saveTimer.current = window.setTimeout(() => setRef.current(book, latest.current), 1500);
+  };
+  const next = () => goTo(page + spread);
+  const prev = () => goTo(page - spread);
+  const navRef = useRef({ next, prev });
+  navRef.current = { next, prev };
 
   // Save progress on close
   useEffect(() => {
@@ -612,32 +673,66 @@ function Reader({ book, onClose }: { book: SavedBook; onClose: () => void }) {
     };
   }, [book]);
 
-  // Esc closes, keep the page behind from scrolling
+  // Keys: arrows / space / page keys turn pages, Esc closes
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement) return;
+      if (e.key === "Escape") onClose();
+      else if (["ArrowRight", "PageDown", " "].includes(e.key)) {
+        e.preventDefault();
+        navRef.current.next();
+      } else if (["ArrowLeft", "PageUp"].includes(e.key)) {
+        e.preventDefault();
+        navRef.current.prev();
+      }
+    };
     window.addEventListener("keydown", onKey);
-    const prev = document.body.style.overflow;
+    const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => {
       window.removeEventListener("keydown", onKey);
-      document.body.style.overflow = prev;
+      document.body.style.overflow = prevOverflow;
     };
   }, [onClose]);
 
-  const onScroll = () => {
-    const el = scrollRef.current;
-    if (!el || !restored.current) return;
-    const p = el.scrollHeight - el.clientHeight > 0 ? el.scrollTop / (el.scrollHeight - el.clientHeight) : 0;
-    latest.current = p;
-    setPercent(p);
-    if (saveTimer.current) window.clearTimeout(saveTimer.current);
-    saveTimer.current = window.setTimeout(() => setRef.current(book, latest.current), 2000);
+  // Swipe on touch screens
+  const touchX = useRef<number | null>(null);
+  const onTouchStart = (e: React.TouchEvent) => (touchX.current = e.touches[0].clientX);
+  const onTouchEnd = (e: React.TouchEvent) => {
+    if (touchX.current === null) return;
+    const dx = e.changedTouches[0].clientX - touchX.current;
+    touchX.current = null;
+    if (Math.abs(dx) > 50) (dx < 0 ? next : prev)();
   };
 
+  // Tap the left or right edge of the page to turn it
+  const onPageClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (window.getSelection()?.toString()) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    const x = (e.clientX - r.left) / r.width;
+    if (x < 0.3) prev();
+    else if (x > 0.7) next();
+  };
+
+  // Where we are
+  const chapterList = useMemo(
+    () => headings.map((h) => ({ ...h, page: headingPages.get(h.i) ?? 0 })).sort((a, b) => a.page - b.page),
+    [headings, headingPages]
+  );
+  const lastShown = Math.min(pages - 1, page + spread - 1);
+  const current = [...chapterList].reverse().find((h) => h.page <= lastShown);
+  const nextChapter = chapterList.find((h) => h.page > lastShown);
+  const pagesLeftInChapter = (nextChapter ? nextChapter.page : pages) - lastShown - 1;
+  const minutesLeft = Math.max(1, Math.round((pagesLeftInChapter * (totalWords / pages)) / WORDS_PER_MINUTE));
+  const percent = pages > 1 ? lastShown / (pages - 1) : 0;
+  const pageLabel = spread === 2 && lastShown > page ? `Pages ${page + 1}–${lastShown + 1}` : `Page ${page + 1}`;
+
   const jumpTo = (i: number) => {
-    document.getElementById(`blk-${i}`)?.scrollIntoView({ block: "start" });
+    goTo(headingPages.get(i) ?? 0, false);
     setShowContents(false);
   };
+
+  const ready = !text.isLoading && !text.isError && blocks.length > 0;
 
   return createPortal(
     <div className="fixed inset-0 z-[70] flex flex-col" style={{ background: t.bg, color: t.fg }}>
@@ -647,7 +742,16 @@ function Reader({ book, onClose }: { book: SavedBook; onClose: () => void }) {
         </button>
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-semibold">{book.title}</p>
-          <p className="truncate text-[11px]" style={{ color: t.muted }}>{book.author} · {Math.round(percent * 100)}%</p>
+          <p className="truncate text-[11px]" style={{ color: t.muted }}>
+            {ready ? (
+              <>
+                {current ? `${current.text} · ` : ""}
+                <span style={{ color: t.fg }}>{pageLabel}</span> of {pages}
+              </>
+            ) : (
+              book.author
+            )}
+          </p>
         </div>
         {headings.length > 1 && (
           <button onClick={() => setShowContents((v) => !v)} className="grid h-9 w-9 place-items-center rounded-full hover:opacity-70" title="Contents">
@@ -670,68 +774,218 @@ function Reader({ book, onClose }: { book: SavedBook; onClose: () => void }) {
               onClick={() => savePrefs({ ...prefs, theme: k })}
               title={THEMES[k].label}
               className={cn("h-7 w-7 rounded-full border-2", prefs.theme === k ? "border-emerald-500" : "border-transparent")}
-              style={{ background: THEMES[k].bg, boxShadow: "inset 0 0 0 1px rgba(0,0,0,.15)" }}
+              style={{ background: THEMES[k].paper, boxShadow: "inset 0 0 0 1px rgba(0,0,0,.15)" }}
             />
           ))}
         </div>
       </header>
       <div className="h-0.5 shrink-0" style={{ background: t.muted + "33" }}>
-        <div className="h-full bg-emerald-500 transition-[width]" style={{ width: `${percent * 100}%` }} />
+        <div className="h-full bg-emerald-500 transition-[width] duration-300" style={{ width: `${percent * 100}%` }} />
       </div>
 
-      <div className="relative min-h-0 flex-1">
-        <div ref={scrollRef} onScroll={onScroll} className="h-full overflow-y-auto overscroll-contain">
-          {text.isLoading ? (
-            <div className="grid h-full place-items-center text-sm" style={{ color: t.muted }}>
-              <span className="flex flex-col items-center gap-2 text-center"><span className="flex items-center gap-2"><Loader2 className="h-4 w-4 animate-spin" /> Opening the book…</span><span className="text-xs opacity-70">The first time can take a few seconds.</span></span>
-            </div>
-          ) : text.isError ? (
-            <div className="mx-auto max-w-md px-6 py-24 text-center text-sm" style={{ color: t.muted }}>
-              <p>This book couldn't be opened right now.</p>
-              <a href={`https://www.gutenberg.org/ebooks/${book.gutenbergId}`} target="_blank" rel="noreferrer" className="mt-3 inline-flex items-center gap-1 font-semibold text-emerald-600">
-                Read it on Project Gutenberg <ExternalLink className="h-3.5 w-3.5" />
-              </a>
-            </div>
-          ) : (
-            <article className="mx-auto max-w-2xl px-5 py-10 sm:px-8 sm:py-14" style={{ fontSize: prefs.fontSize, lineHeight: 1.75, fontFamily: "Georgia, 'Iowan Old Style', 'Times New Roman', serif" }}>
-              <h1 className="mb-1 text-center font-display text-3xl font-semibold leading-tight">{book.title}</h1>
-              <p className="mb-12 text-center text-sm" style={{ color: t.muted }}>{book.author}</p>
-              {blocks.map((b, i) =>
-                b.kind === "heading" ? (
-                  <h2 id={`blk-${i}`} key={i} className="mb-4 mt-12 scroll-mt-4 text-center text-[0.95em] font-bold uppercase tracking-[0.12em]">
-                    {b.text}
-                  </h2>
-                ) : b.kind === "verse" ? (
-                  <p id={`blk-${i}`} key={i} className="mb-5 whitespace-pre-line pl-4 italic">{b.text}</p>
-                ) : (
-                  <p id={`blk-${i}`} key={i} className="mb-5 text-justify [hyphens:auto]">{b.text}</p>
-                )
-              )}
-              <div className="mt-16 border-t pt-8 text-center text-sm" style={{ borderColor: t.muted + "44", color: t.muted }}>
-                The end. This free edition comes from Project Gutenberg.
+      <div ref={viewRef} className="relative min-h-0 flex-1 overflow-hidden">
+        {text.isLoading ? (
+          <div className="grid h-full place-items-center text-sm" style={{ color: t.muted }}>
+            <span className="flex flex-col items-center gap-2 text-center">
+              <span className="flex items-center gap-2"><Loader2 className="h-4 w-4 animate-spin" /> Opening the book…</span>
+              <span className="text-xs opacity-70">The first time can take a few seconds.</span>
+            </span>
+          </div>
+        ) : text.isError ? (
+          <div className="mx-auto max-w-md px-6 py-24 text-center text-sm" style={{ color: t.muted }}>
+            <p>This book couldn't be opened right now.</p>
+            <a href={`https://www.gutenberg.org/ebooks/${book.gutenbergId}`} target="_blank" rel="noreferrer" className="mt-3 inline-flex items-center gap-1 font-semibold text-emerald-600">
+              Read it on Project Gutenberg <ExternalLink className="h-3.5 w-3.5" />
+            </a>
+          </div>
+        ) : (
+          view.w > 0 && (
+            <div className="flex h-full items-center justify-center" style={{ padding: margin }}>
+              {/* The paper */}
+              <div
+                onClick={onPageClick}
+                onTouchStart={onTouchStart}
+                onTouchEnd={onTouchEnd}
+                className={cn("relative select-text overflow-hidden", !isMobile && "rounded-[6px]")}
+                style={{
+                  width: stageW + padX * 2,
+                  height: articleH + padY * 2 + 28,
+                  background: t.paper,
+                  padding: `${padY}px ${padX}px`,
+                  boxShadow: isMobile ? "none" : "0 1px 2px rgba(0,0,0,.08), 0 18px 50px -20px rgba(0,0,0,.45)",
+                }}
+              >
+                {/* Book fold between the two pages */}
+                {spread === 2 && (
+                  <div
+                    className="pointer-events-none absolute inset-y-0 left-1/2 z-10 w-24 -translate-x-1/2"
+                    style={{ background: `linear-gradient(to right, transparent, ${t.fold} 50%, transparent)` }}
+                  />
+                )}
+
+                <div className="overflow-hidden" style={{ width: stageW, height: articleH }}>
+                  <article
+                    ref={articleRef}
+                    style={{
+                      width: stageW,
+                      height: articleH,
+                      columnWidth: colW,
+                      columnGap: PAGE_GAP,
+                      columnFill: "auto",
+                      fontSize: prefs.fontSize,
+                      lineHeight: 1.7,
+                      fontFamily: "Georgia, 'Iowan Old Style', 'Times New Roman', serif",
+                      transform: `translateX(${-(page / spread) * (stageW + PAGE_GAP)}px)`,
+                      transition: animate ? "transform 380ms cubic-bezier(.22,.8,.3,1)" : "none",
+                    }}
+                  >
+                    {/* Title page */}
+                    <div className="flex flex-col items-center justify-center text-center" style={{ height: articleH, breakAfter: "column" }}>
+                      <p className="text-[0.7em] uppercase tracking-[0.35em]" style={{ color: t.muted }}>A free classic</p>
+                      <h1 className="mt-5 font-display text-[1.9em] font-semibold leading-tight">{book.title}</h1>
+                      <Ornament color={t.muted} />
+                      <p className="text-[0.9em] italic" style={{ color: t.muted }}>{book.author}</p>
+                    </div>
+
+                    {blocks.map((b, i) => {
+                      const prevBlock = blocks[i - 1];
+                      if (b.kind === "heading") {
+                        const fresh = isChapterStart(b.text) && prevBlock?.kind !== "heading";
+                        return (
+                          <h2
+                            id={`blk-${i}`}
+                            key={i}
+                            className="mb-6 text-center text-[0.85em] font-bold uppercase tracking-[0.2em]"
+                            style={{ breakBefore: fresh ? "column" : "auto", breakAfter: "avoid", paddingTop: fresh ? "2.5em" : "1.5em" }}
+                          >
+                            {b.text}
+                          </h2>
+                        );
+                      }
+                      if (b.kind === "verse") {
+                        return <p id={`blk-${i}`} key={i} className="mb-4 whitespace-pre-line pl-4 italic">{b.text}</p>;
+                      }
+                      const dropCap = prevBlock?.kind === "heading";
+                      return (
+                        <p
+                          id={`blk-${i}`}
+                          key={i}
+                          className={cn(
+                            "mb-4 text-justify [hyphens:auto]",
+                            dropCap && "first-letter:float-left first-letter:mr-2 first-letter:mt-[0.08em] first-letter:font-display first-letter:text-[3.1em] first-letter:font-semibold first-letter:leading-[0.85] first-letter:text-emerald-600"
+                          )}
+                          style={{ orphans: 2, widows: 2 }}
+                        >
+                          {b.text}
+                        </p>
+                      );
+                    })}
+
+                    <div className="flex flex-col items-center pt-16 text-center" style={{ breakInside: "avoid" }}>
+                      <Ornament color={t.muted} />
+                      <p className="text-[0.9em] italic" style={{ color: t.muted }}>The end</p>
+                      <p className="mt-2 text-[0.65em]" style={{ color: t.muted }}>This free edition comes from Project Gutenberg.</p>
+                    </div>
+                  </article>
+                </div>
+
+                {/* Page numbers, like a printed book */}
+                <div className="absolute inset-x-0 bottom-0 flex items-center text-[11px] tabular-nums" style={{ height: 28 + padY, color: t.muted, padding: `0 ${padX}px` }}>
+                  {spread === 2 ? (
+                    <>
+                      <span className="flex-1 text-center">{page + 1}</span>
+                      <span className="flex-1 text-center">{lastShown > page ? lastShown + 1 : ""}</span>
+                    </>
+                  ) : (
+                    <span className="flex-1 text-center">{page + 1}</span>
+                  )}
+                </div>
               </div>
-            </article>
-          )}
-        </div>
+
+              {/* Arrows on bigger screens */}
+              {!isMobile && (
+                <>
+                  <button
+                    onClick={prev}
+                    disabled={page === 0}
+                    className="absolute left-2 top-1/2 grid h-11 w-11 -translate-y-1/2 place-items-center rounded-full opacity-60 transition hover:opacity-100 disabled:opacity-0"
+                    style={{ background: t.paper, color: t.fg }}
+                    aria-label="Previous page"
+                  >
+                    <ChevronLeft className="h-5 w-5" />
+                  </button>
+                  <button
+                    onClick={next}
+                    disabled={lastShown >= pages - 1}
+                    className="absolute right-2 top-1/2 grid h-11 w-11 -translate-y-1/2 place-items-center rounded-full opacity-60 transition hover:opacity-100 disabled:opacity-0"
+                    style={{ background: t.paper, color: t.fg }}
+                    aria-label="Next page"
+                  >
+                    <ChevronRight className="h-5 w-5" />
+                  </button>
+                </>
+              )}
+            </div>
+          )
+        )}
 
         {showContents && (
-          <div className="absolute inset-y-0 right-0 z-10 w-full max-w-xs overflow-y-auto border-l p-4 shadow-2xl" style={{ background: t.bar, borderColor: t.muted + "33" }}>
+          <div className="absolute inset-y-0 right-0 z-20 w-full max-w-xs overflow-y-auto border-l p-4 shadow-2xl" style={{ background: t.bar, borderColor: t.muted + "33" }}>
             <div className="mb-3 flex items-center justify-between">
               <p className="text-sm font-semibold">Contents</p>
               <button onClick={() => setShowContents(false)} className="rounded-full p-1 hover:opacity-70"><X className="h-4 w-4" /></button>
             </div>
             <ul className="space-y-0.5">
-              {headings.map((h) => (
-                <li key={h.i}>
-                  <button onClick={() => jumpTo(h.i)} className="w-full truncate rounded-lg px-2 py-1.5 text-left text-xs hover:opacity-70">{h.text}</button>
-                </li>
-              ))}
+              {chapterList.map((h) => {
+                const active = current?.i === h.i;
+                return (
+                  <li key={h.i}>
+                    <button
+                      onClick={() => jumpTo(h.i)}
+                      className={cn("flex w-full items-baseline gap-2 rounded-lg px-2 py-1.5 text-left text-xs hover:opacity-70", active && "font-semibold text-emerald-600")}
+                    >
+                      <span className="min-w-0 flex-1 truncate">{h.text}</span>
+                      <span className="shrink-0 tabular-nums" style={{ color: active ? undefined : t.muted }}>{h.page + 1}</span>
+                    </button>
+                  </li>
+                );
+              })}
             </ul>
           </div>
         )}
       </div>
+
+      {/* Bottom bar: jump anywhere, time left in this chapter */}
+      {ready && (
+        <footer className="flex shrink-0 items-center gap-3 px-4 py-2 text-[11px] sm:px-6" style={{ background: t.bar, color: t.muted }}>
+          <span className="hidden w-28 shrink-0 tabular-nums sm:block">{Math.round(percent * 100)}% read</span>
+          <input
+            type="range"
+            min={1}
+            max={pages}
+            value={page + 1}
+            onChange={(e) => goTo(Number(e.target.value) - 1, false)}
+            className="h-1 min-w-0 flex-1 cursor-pointer accent-emerald-500"
+            aria-label="Go to page"
+          />
+          <span className="w-28 shrink-0 text-right">
+            {pagesLeftInChapter <= 0 ? "Last page of chapter" : `${minutesLeft} min left in chapter`}
+          </span>
+        </footer>
+      )}
     </div>,
     document.body
+  );
+}
+
+function Ornament({ color }: { color: string }) {
+  return (
+    <svg viewBox="0 0 120 16" className="my-5 h-4 w-28" aria-hidden="true">
+      <path d="M2 8h44M74 8h44" stroke={color} strokeWidth="1" opacity=".6" />
+      <path d="M60 2l6 6-6 6-6-6z" fill="none" stroke={color} strokeWidth="1.2" />
+      <circle cx="50" cy="8" r="1.6" fill={color} />
+      <circle cx="70" cy="8" r="1.6" fill={color} />
+    </svg>
   );
 }
 

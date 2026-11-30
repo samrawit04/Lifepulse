@@ -57,7 +57,7 @@ function renderMarkdown(text: string): string {
   );
 }
 
-function Message({ msg }: { msg: ChatMessage }) {
+function Message({ msg, typing }: { msg: ChatMessage; typing?: boolean }) {
   const html = useMemo(() => (msg.role === "model" ? renderMarkdown(msg.text) : ""), [msg]);
   return (
     <div className={cn("flex gap-2", msg.role === "user" ? "justify-end" : "justify-start")}>
@@ -73,7 +73,7 @@ function Message({ msg }: { msg: ChatMessage }) {
         </div>
       ) : (
         <div
-          className="chat-md min-w-0 max-w-[85%] overflow-x-auto break-words rounded-2xl rounded-tl-sm border border-green-100 bg-white px-3.5 py-2.5 text-sm leading-relaxed text-slate-800 shadow-sm"
+          className={cn("chat-md min-w-0 max-w-[85%] overflow-x-auto break-words rounded-2xl rounded-tl-sm border border-green-100 bg-white px-3.5 py-2.5 text-sm leading-relaxed text-slate-800 shadow-sm", typing && "chat-typing")}
           dangerouslySetInnerHTML={{ __html: html }}
         />
       )}
@@ -313,7 +313,7 @@ export function ChatPanel({
             )}
 
             {messages.map((msg, i) => (
-              <Message key={i} msg={msg} />
+              <Message key={i} msg={msg} typing={loading && replyStarted && i === messages.length - 1 && msg.role === "model"} />
             ))}
 
             {loading && !replyStarted && (

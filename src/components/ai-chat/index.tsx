@@ -30,6 +30,43 @@ export function AiChat() {
   // The turn being answered right now: shown instantly, saved once the reply is done
   const [liveTurn, setLiveTurn] = useState<{ user: string; reply: string } | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  // Typewriter: the stream fills `target`, and the screen catches up a few letters per frame
+  const targetRef = useRef("");
+  const typedRef = useRef(0);
+  const typingDone = useRef<(() => void) | null>(null);
+  const rafRef = useRef<number | null>(null);
+
+  const startTyping = (user: string) => {
+    targetRef.current = "";
+    typedRef.current = 0;
+    const tick = () => {
+      const target = targetRef.current;
+      if (typedRef.current < target.length) {
+        const backlog = target.length - typedRef.current;
+        // Steady pace, speeding up when a big chunk arrives so it never lags far behind
+        const step = Math.max(2, Math.ceil(backlog / 24));
+        typedRef.current = Math.min(target.length, typedRef.current + step);
+        setLiveTurn({ user, reply: target.slice(0, typedRef.current) });
+      } else if (typingDone.current) {
+        typingDone.current();
+        typingDone.current = null;
+      }
+      rafRef.current = requestAnimationFrame(tick);
+    };
+    rafRef.current = requestAnimationFrame(tick);
+  };
+  const stopTyping = () => {
+    if (rafRef.current) cancelAnimationFrame(rafRef.current);
+    rafRef.current = null;
+    typingDone.current = null;
+  };
+  /** Resolves once everything received so far is on screen. */
+  const waitForTyping = () =>
+    new Promise<void>((resolve) => {
+      if (typedRef.current >= targetRef.current.length) resolve();
+      else typingDone.current = resolve;
+    });
+  useEffect(() => stopTyping, []);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -62,14 +99,6 @@ export function AiChat() {
     enabled: open,
     staleTime: 5 * 60_000,
   });
-
-  // Reopen the most recent conversation the first time the panel opens
-  useEffect(() => {
-    if (open && activeId === null && conversations.data && conversations.data.length > 0 && !liveTurn) {
-      setActiveId(conversations.data[0].id);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, conversations.data]);
 
   // Esc leaves full-window mode (or closes the assistant on small screens)
   useEffect(() => {
@@ -138,19 +167,28 @@ export function AiChat() {
       const abort = new AbortController();
       abortRef.current = abort;
       let reply = "";
+      startTyping(shown);
       try {
         reply = await streamGemini(
           history,
           buildSystemPrompt(items, expenses, memory),
           (soFar) => {
             reply = soFar;
-            setLiveTurn({ user: shown, reply: soFar });
+            targetRef.current = soFar;
           },
           abort.signal
         );
       } catch (err: unknown) {
         if (!abort.signal.aborted) setError(err instanceof Error ? err.message : "Something went wrong. Please try again.");
       }
+      if (abort.signal.aborted) {
+        // Stopped: keep only what was already written on screen
+        reply = targetRef.current.slice(0, typedRef.current);
+      } else {
+        targetRef.current = reply;
+        await waitForTyping();
+      }
+      stopTyping();
 
       try {
         const { convId, savedUser } = await saving;
