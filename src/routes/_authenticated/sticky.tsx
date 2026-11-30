@@ -211,18 +211,18 @@ function StickyBoard() {
             <div
               className="pointer-events-none absolute inset-0"
               style={{
-                backgroundImage: `radial-gradient(circle, oklch(1 0 0 / 0.06) 1px, transparent 1px)`,
+                backgroundImage: `radial-gradient(circle, color-mix(in oklch, var(--foreground) 8%, transparent) 1px, transparent 1px)`,
                 backgroundSize: `${40 * zoom}px ${40 * zoom}px`,
               }}
             />
 
             {/* Origin crosshair */}
             <div
-              className="pointer-events-none absolute bg-white/10 rounded-full"
+              className="pointer-events-none absolute bg-foreground/10 rounded-full"
               style={{ top: 20 * zoom - 1, left: 0, width: 40 * zoom, height: 2 }}
             />
             <div
-              className="pointer-events-none absolute bg-white/10 rounded-full"
+              className="pointer-events-none absolute bg-foreground/10 rounded-full"
               style={{ top: 0, left: 20 * zoom - 1, width: 2, height: 40 * zoom }}
             />
 

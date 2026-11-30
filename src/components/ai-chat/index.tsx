@@ -43,8 +43,8 @@ export function AiChat() {
       const target = targetRef.current;
       if (typedRef.current < target.length) {
         const backlog = target.length - typedRef.current;
-        // Steady pace, speeding up when a big chunk arrives so it never lags far behind
-        const step = Math.max(2, Math.ceil(backlog / 24));
+        // Writing pace (about 120–480 letters a second), a little faster when far behind
+        const step = Math.min(8, Math.max(2, Math.ceil(backlog / 120)));
         typedRef.current = Math.min(target.length, typedRef.current + step);
         setLiveTurn({ user, reply: target.slice(0, typedRef.current) });
       } else if (typingDone.current) {

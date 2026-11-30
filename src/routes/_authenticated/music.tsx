@@ -22,6 +22,7 @@ import {
   Shuffle,
   Repeat,
   Loader2,
+  ArrowLeft,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -407,13 +408,30 @@ function MusicPage() {
     }
   };
 
+  const goHome = () => {
+    setShownQuery(null);
+    setSearchResults([]);
+    setSearchQuery("");
+    contentRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
   const upNext = queue.slice(currentIndex + 1, currentIndex + 21).map((v, k) => ({ v, index: currentIndex + 1 + k }));
 
   return (
     <div className="flex h-[calc(100dvh-48px)] flex-col overflow-hidden bg-cozy-grain text-foreground lg:h-dvh">
       {/* Header: title, search, playlists */}
       <header className="flex shrink-0 items-center gap-3 border-b border-white/5 bg-background/40 px-4 py-3 backdrop-blur-md sm:px-6">
-        <h1 className="hidden font-display text-2xl font-semibold text-foreground sm:block">Watch</h1>
+        <button onClick={goHome} className="hidden shrink-0 font-display text-2xl font-semibold text-foreground transition hover:text-primary sm:block" title="Back to Discover">
+          Watch
+        </button>
+        {shownQuery !== null && (
+          <button
+            onClick={goHome}
+            className="flex h-10 shrink-0 items-center gap-1.5 rounded-full border border-primary/30 bg-primary/10 px-3 text-xs font-semibold text-primary transition hover:bg-primary/20"
+          >
+            <ArrowLeft className="h-4 w-4" /> <span className="hidden sm:inline">Discover</span>
+          </button>
+        )}
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -433,7 +451,7 @@ function MusicPage() {
             <Loader2 className="absolute right-3 h-4 w-4 animate-spin text-muted-foreground" />
           ) : (
             searchQuery && (
-              <button type="button" onClick={() => setSearchQuery("")} className="absolute right-3 text-muted-foreground hover:text-foreground" aria-label="Clear">
+              <button type="button" onClick={goHome} className="absolute right-3 text-muted-foreground hover:text-foreground" aria-label="Clear">
                 <X className="h-4 w-4" />
               </button>
             )
@@ -484,8 +502,9 @@ function MusicPage() {
             </div>
 
             {/* Up next */}
-            <aside className="min-w-0 lg:max-h-[calc(100dvh-140px)] lg:overflow-y-auto lg:pr-1">
-              <div className="mb-2 flex items-center justify-between">
+            <aside className="relative min-w-0 lg:min-h-[320px]">
+              <div className="lg:absolute lg:inset-0 lg:flex lg:flex-col">
+              <div className="mb-2 flex shrink-0 items-center justify-between">
                 <h3 className="text-sm font-semibold text-foreground">Up next</h3>
                 <div className="flex items-center gap-1">
                   <button
@@ -509,7 +528,7 @@ function MusicPage() {
                   <Loader2 className="h-3.5 w-3.5 animate-spin" /> Finding more like this…
                 </p>
               ) : (
-                <ul className="space-y-1">
+                <ul className="max-h-80 space-y-1 overflow-y-auto pr-1 lg:max-h-none lg:min-h-0 lg:flex-1">
                   {upNext.map(({ v, index }) => (
                     <li key={`${v.videoId}-${index}`}>
                       <button onClick={() => playAt(index)} className="group flex w-full items-center gap-2.5 rounded-xl p-1.5 text-left transition hover:bg-white/5">
@@ -523,6 +542,7 @@ function MusicPage() {
                   ))}
                 </ul>
               )}
+              </div>
             </aside>
           </section>
         )}
@@ -531,17 +551,14 @@ function MusicPage() {
         <section className="pt-6">
           {shownQuery !== null ? (
             <div className="space-y-4">
-              <div className="flex items-center justify-between gap-3">
-                <h2 className="truncate text-base font-semibold text-foreground">Results for “{shownQuery}”</h2>
+              <div className="flex items-center gap-3">
                 <button
-                  onClick={() => {
-                    setShownQuery(null);
-                    setSearchResults([]);
-                  }}
+                  onClick={goHome}
                   className="flex shrink-0 items-center gap-1 rounded-full border border-white/10 px-3 py-1.5 text-xs text-muted-foreground transition hover:text-foreground"
                 >
-                  <X className="h-3.5 w-3.5" /> Back to Discover
+                  <ArrowLeft className="h-3.5 w-3.5" /> Discover
                 </button>
+                <h2 className="truncate text-base font-semibold text-foreground">Results for “{shownQuery}”</h2>
               </div>
               {searchResults.length === 0 ? (
                 <p className="rounded-2xl border border-dashed border-white/10 py-16 text-center text-sm text-muted-foreground">No videos found.</p>

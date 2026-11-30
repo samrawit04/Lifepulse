@@ -13,7 +13,7 @@ export function ChatBubbleButton({ open, onClick, hasUnread }: ChatBubbleButtonP
       onClick={onClick}
       aria-label={open ? "Close AI assistant" : "Open AI assistant"}
       className={cn(
-        "group relative flex h-14 w-14 items-center justify-center rounded-2xl transition-all duration-300",
+        "group relative flex h-12 w-12 items-center justify-center rounded-2xl transition-all duration-300 sm:h-14 sm:w-14",
         "text-white",
         open
           ? "scale-90 rotate-12 opacity-80"
@@ -46,7 +46,7 @@ export function ChatBubbleButton({ open, onClick, hasUnread }: ChatBubbleButtonP
         src="/logo.png"
         alt="LifePulse AI"
         className={cn(
-          "h-7 w-7 rounded-xl object-cover shadow-sm transition-transform duration-300",
+          "h-6 w-6 rounded-xl object-cover sm:h-7 sm:w-7 shadow-sm transition-transform duration-300",
           !open && "group-hover:scale-110",
         )}
       />

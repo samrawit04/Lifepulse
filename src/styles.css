@@ -275,6 +275,16 @@ html.light .bg-cozy-grain {
   background-size: auto, auto, 6px 6px, 11px 11px;
 }
 
+html.light .bg-corkboard {
+  background-color: oklch(0.95 0.012 160);
+  background-image:
+    radial-gradient(ellipse 60% 50% at 20% 10%, oklch(0.60 0.14 160 / 0.10), transparent 60%),
+    radial-gradient(ellipse 60% 50% at 90% 90%, oklch(0.75 0.12 85 / 0.10), transparent 60%),
+    radial-gradient(oklch(0 0 0 / 0.05) 1px, transparent 1.5px),
+    radial-gradient(oklch(0 0 0 / 0.03) 1px, transparent 1.5px);
+}
+html.light .sticky-board-scroll::-webkit-scrollbar-track { background: oklch(0.9 0.01 160 / 0.6); }
+
 /* Sticky board scrollbars — sleek translucent */
 .sticky-board-scroll::-webkit-scrollbar {
   width: 10px;
