@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Loader2, Pencil, Plus, RotateCcw, Trash2, X } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Loader2, Pencil, Plus, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import type { VideoInfo } from "@/lib/music-player-context";
 import { useUserSetting } from "@/hooks/use-user-setting";
@@ -464,7 +464,7 @@ function TopicDialog({
 
 /** Netflix-style discovery: one mixed row per topic. */
 export function Discover({ apiKey, ...card }: { apiKey: string } & CardProps) {
-  const { sections, hasSaved, save, resetToSuggested } = useWatchSections();
+  const { sections, hasSaved, save } = useWatchSections();
   const { value: reordered, isLoading: orderLoading, save: markReordered } = useUserSetting<boolean>("watch-sections-reordered", false);
 
   // One time: put Documentaries, Entertainment, Learning, Podcasts, Music first for people who already saved topics
@@ -503,21 +503,15 @@ export function Discover({ apiKey, ...card }: { apiKey: string } & CardProps) {
 
   return (
     <div className="space-y-8">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs text-muted-foreground">Rows load as you scroll. Edit a topic to change what it shows.</p>
-        <div className="flex items-center gap-2">
-          <Button size="sm" variant="ghost" onClick={resetToSuggested} className="h-8 gap-1.5 text-xs text-muted-foreground">
-            <RotateCcw className="h-3.5 w-3.5" /> Reset
-          </Button>
-          <Button size="sm" onClick={() => setEditing(null)} className="h-8 gap-1.5 text-xs">
-            <Plus className="h-3.5 w-3.5" /> Add topic
-          </Button>
-        </div>
+      <div className="flex justify-end">
+        <Button size="sm" onClick={() => setEditing(null)} className="h-8 gap-1.5 text-xs">
+          <Plus className="h-3.5 w-3.5" /> Add topic
+        </Button>
       </div>
 
       {sections.length === 0 && (
         <div className="rounded-2xl border border-dashed border-border px-6 py-12 text-center text-sm text-muted-foreground">
-          No topics yet. Add one, or reset to the suggested topics.
+          No topics yet. Add one to start discovering.
         </div>
       )}
 

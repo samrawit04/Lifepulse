@@ -73,6 +73,8 @@ export function GlobalAudioPlayer() {
     left: number;
     width: number;
     height: number;
+    clipTop: number;
+    clipBottom: number;
   } | null>(null);
 
   // Create the YT.Player once on mount — with NO initial videoId so it starts
@@ -172,8 +174,7 @@ export function GlobalAudioPlayer() {
     const updateRect = () => {
       const slot = document.getElementById("music-player-slot");
       if (slot) {
-        const rect = slot.getBoundingClientRect();
-        setSlotRect({ top: rect.top, left: rect.left, width: rect.width, height: rect.height });
+        setSlotRect(measureSlot(slot));
       } else {
         setSlotRect(null);
       }
@@ -197,8 +198,7 @@ export function GlobalAudioPlayer() {
     if (pathname !== "/music" || !currentVideo) return;
     const slot = document.getElementById("music-player-slot");
     if (slot) {
-      const rect = slot.getBoundingClientRect();
-      setSlotRect({ top: rect.top, left: rect.left, width: rect.width, height: rect.height });
+      setSlotRect(measureSlot(slot));
     }
   }, [currentVideo, pathname]);
 
@@ -219,6 +219,8 @@ export function GlobalAudioPlayer() {
             pointerEvents: "auto",
             borderRadius: "1rem",
             overflow: "hidden",
+            clipPath: `inset(${slotRect!.clipTop}px 0 ${slotRect!.clipBottom}px 0 round 1rem)`,
+            visibility: slotRect!.clipTop + slotRect!.clipBottom >= slotRect!.height ? "hidden" : "visible",
           }
           : {
             position: "fixed",
@@ -239,4 +241,13 @@ export function GlobalAudioPlayer() {
       />
     </div>
   );
+}
+
+/** Where the player slot is, and how much of it is scrolled out of its scroll area. */
+function measureSlot(slot: HTMLElement) {
+  const rect = slot.getBoundingClientRect();
+  const area = slot.closest("main")?.getBoundingClientRect();
+  const clipTop = area ? Math.max(0, area.top - rect.top) : 0;
+  const clipBottom = area ? Math.max(0, rect.bottom - area.bottom) : 0;
+  return { top: rect.top, left: rect.left, width: rect.width, height: rect.height, clipTop, clipBottom };
 }
