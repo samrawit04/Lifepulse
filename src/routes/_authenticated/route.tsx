@@ -3,6 +3,7 @@ import { apiClient } from "@/integrations/api/client";
 import { AppShell } from "@/components/app-shell";
 import { NotificationProvider } from "@/lib/notification-context";
 import { PageLoadingSpinner } from "@/components/page-loading-spinner";
+import { WelcomeSeeder } from "@/components/welcome-seeder";
 
 export const Route = createFileRoute("/_authenticated")({
   ssr: false,
@@ -15,6 +16,7 @@ export const Route = createFileRoute("/_authenticated")({
   component: () => (
     <NotificationProvider>
       <AppShell>
+        <WelcomeSeeder />
         <Outlet />
       </AppShell>
     </NotificationProvider>

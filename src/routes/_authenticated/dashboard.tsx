@@ -8,8 +8,6 @@ import {
   Pin,
   ArrowUpRight,
   Flame,
-  Target,
-  TrendingUp,
   Wallet,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
@@ -93,7 +91,6 @@ function Dashboard() {
               </>
             ) : null}
           </h1>
-          <p className="mt-1.5 text-sm text-muted-foreground">{vibeLine(now, agenda.length, activeTasks.length)}</p>
         </div>
         {streak > 0 && (
           <div className="flex items-center gap-2 rounded-full border border-amber-400/30 bg-amber-400/10 px-3.5 py-1.5 text-sm font-semibold text-amber-600 dark:text-amber-300">
@@ -107,7 +104,7 @@ function Dashboard() {
         <section className="glass-card rounded-2xl border border-white/5 p-5 sm:p-6 lg:col-span-2">
           <div className="mb-4 flex items-center justify-between gap-2">
             <h2 className="flex items-center gap-2 font-display text-base font-semibold text-foreground">
-              <Target className="h-4 w-4 text-primary" /> Today's focus
+              Today's focus
             </h2>
             {nextUp && (
               <span className="truncate rounded-full bg-primary/10 px-3 py-1 text-xs font-medium text-primary">
@@ -171,7 +168,7 @@ function Dashboard() {
 
         <section className="glass-card rounded-2xl border border-white/5 p-5 sm:p-6">
           <h2 className="mb-4 flex items-center gap-2 font-display text-base font-semibold text-foreground">
-            <TrendingUp className="h-4 w-4 text-primary" /> This week
+            This week
           </h2>
           <div className="flex items-center gap-5">
             <Ring value={completionRate} />
@@ -336,21 +333,6 @@ function greeting(d: Date) {
   if (h < 12) return "morning";
   if (h < 18) return "afternoon";
   return "evening";
-}
-
-function vibeLine(d: Date, events: number, tasks: number) {
-  const h = d.getHours();
-  if (events === 0 && tasks === 0) {
-    return h < 12
-      ? "A fresh, open day ahead. Make it yours."
-      : h < 18
-        ? "Nothing pressing — a great time to get ahead."
-        : "All clear. Time to slow down and recharge.";
-  }
-  const parts: string[] = [];
-  if (events > 0) parts.push(`${events} event${events > 1 ? "s" : ""} today`);
-  if (tasks > 0) parts.push(`${tasks} active task${tasks > 1 ? "s" : ""}`);
-  return `On your plate: ${parts.join(" and ")}. You've got this.`;
 }
 
 /** Current time, refreshed on an interval so the greeting stays accurate. */

@@ -144,10 +144,20 @@ async function searchYouTube(apiKey: string, q: string, sec: WatchSection, max: 
 type Cursor = Record<string, string | null>;
 type MixedPage = { videos: VideoInfo[]; cursor: Cursor };
 
-/** Fetch every keyword of a topic in parallel and interleave the results into one list. */
+/**
+ * One keyword per topic per day (rotating), so each row costs a single YouTube
+ * search instead of one per keyword. YouTube allows only ~100 searches a day.
+ */
+function keywordOfTheDay(sec: WatchSection): string[] {
+  if (sec.queries.length <= 1) return sec.queries;
+  const day = Math.floor(Date.now() / 86_400_000);
+  return [sec.queries[day % sec.queries.length]];
+}
+
+/** Fetch the topic's keyword(s) and interleave the results into one list. */
 async function fetchMixed(apiKey: string, sec: WatchSection, cursor: Cursor | null): Promise<MixedPage> {
-  const queries = cursor ? sec.queries.filter((q) => cursor[q]) : sec.queries;
-  const perQuery = Math.max(4, Math.min(10, Math.ceil(20 / Math.max(1, sec.queries.length))));
+  const queries = cursor ? Object.keys(cursor).filter((q) => cursor[q]) : keywordOfTheDay(sec);
+  const perQuery = Math.max(8, Math.min(12, Math.ceil(12 / Math.max(1, queries.length))));
   const settled = await Promise.allSettled(queries.map((q) => searchYouTube(apiKey, q, sec, perQuery, cursor?.[q] ?? undefined)));
 
   const ok = settled.filter((r): r is PromiseFulfilledResult<QueryPage> => r.status === "fulfilled");
@@ -237,13 +247,13 @@ function Scroller({ children }: { children: ReactNode }) {
 function TopicRow({ section, apiKey, onEdit, ...card }: { section: WatchSection; apiKey: string; onEdit: () => void } & CardProps) {
   const { ref, inView } = useInView<HTMLDivElement>();
   const q = useInfiniteQuery({
-    queryKey: ["watch-mixed-row", section.queries, section.long ?? false, section.music ?? false],
+    queryKey: ["watch-mixed-row", keywordOfTheDay(section), section.long ?? false, section.music ?? false],
     queryFn: ({ pageParam }) => fetchMixed(apiKey, section, pageParam),
     initialPageParam: null as Cursor | null,
     getNextPageParam: (last) => (Object.values(last.cursor).some(Boolean) ? last.cursor : undefined),
     enabled: inView && !!apiKey && section.queries.length > 0,
-    staleTime: 1000 * 60 * 60,
-    gcTime: 1000 * 60 * 120,
+    staleTime: 1000 * 60 * 60 * 6,
+    gcTime: 1000 * 60 * 60 * 6,
     refetchOnWindowFocus: false,
   });
 
