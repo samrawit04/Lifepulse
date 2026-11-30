@@ -236,6 +236,58 @@ export const Attachment = Node.create({
 
 // ─── Full extension set ──────────────────────────────────────────────────────
 
+/**
+ * Text copied from Docs, Word or ChatGPT often carries `color: black` (or white),
+ * which disappears on a dark (or light) page. Very dark and very light colours are
+ * dropped so the text follows the theme; real colours like red or blue are kept.
+ */
+function lightnessOf(color: string): number | null {
+  const c = color.trim().toLowerCase();
+  if (c === "black") return 0;
+  if (c === "white") return 1;
+  let r: number, g: number, b: number;
+  const hex = c.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/);
+  const rgb = c.match(/^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:[,\s/]+([\d.]+%?))?\s*\)$/);
+  if (hex) {
+    const h = hex[1].length === 3 ? hex[1].split("").map((x) => x + x).join("") : hex[1];
+    [r, g, b] = [0, 2, 4].map((k) => parseInt(h.slice(k, k + 2), 16));
+  } else if (rgb) {
+    [r, g, b] = [rgb[1], rgb[2], rgb[3]].map(Number);
+    const alpha = rgb[4] ? (rgb[4].endsWith("%") ? parseFloat(rgb[4]) / 100 : Number(rgb[4])) : 1;
+    if (alpha < 0.5) return null; // mostly transparent: leave it alone
+  } else {
+    return null;
+  }
+  return (Math.max(r, g, b) + Math.min(r, g, b)) / 2 / 255;
+}
+
+export function isReadableColor(color: string | null | undefined): boolean {
+  if (!color) return false;
+  const l = lightnessOf(color);
+  return l === null || (l >= 0.3 && l <= 0.88);
+}
+
+const ReadableColor = Color.extend({
+  addGlobalAttributes() {
+    return [
+      {
+        types: this.options.types,
+        attributes: {
+          color: {
+            default: null,
+            parseHTML: (el: HTMLElement) => {
+              const c = el.style.color?.replace(/['"]+/g, "");
+              return isReadableColor(c) ? c : null;
+            },
+            renderHTML: (attrs: { color?: string | null }) =>
+              isReadableColor(attrs.color) ? { style: `color: ${attrs.color}` } : {},
+          },
+        },
+      },
+    ];
+  },
+});
+
 export function buildNoteExtensions(placeholder: string) {
   return [
     StarterKit.configure({
@@ -250,7 +302,7 @@ export function buildNoteExtensions(placeholder: string) {
     }),
     Placeholder.configure({ placeholder }),
     TextStyle,
-    Color,
+    ReadableColor,
     Highlight.configure({ multicolor: true }),
     TextAlign.configure({ types: ["heading", "paragraph"] }),
     TaskList,

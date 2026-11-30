@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { FileText, FolderPlus, Loader2, NotebookText, Plus } from "lucide-react";
+import { Loader2, NotebookText, Plus } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -74,7 +74,6 @@ export function NameWizard({
   onCreate: (title: string) => void;
 }) {
   const copy = COPY[kind];
-  const Icon = kind === "page" ? FileText : kind === "subfolder" ? FolderPlus : NotebookText;
   const [title, setTitle] = useState("");
 
   // Fresh field every time the wizard opens
@@ -95,11 +94,8 @@ export function NameWizard({
       <DialogContent className="border border-border bg-card text-card-foreground shadow-2xl rounded-2xl w-[calc(100vw-2rem)] sm:max-w-md p-5 sm:p-6">
         <form onSubmit={submit}>
           <DialogHeader className="text-left">
-            <div className="mb-2 flex h-10 w-10 items-center justify-center rounded-xl bg-primary/15 text-primary">
-              <Icon className="h-5 w-5" />
-            </div>
             <DialogTitle className="font-display text-lg font-bold text-foreground">{copy.title}</DialogTitle>
-            <DialogDescription className="text-xs text-muted-foreground">{copy.hint}</DialogDescription>
+            <DialogDescription className="sr-only">{copy.hint}</DialogDescription>
           </DialogHeader>
 
           <div className="space-y-3 py-5">
