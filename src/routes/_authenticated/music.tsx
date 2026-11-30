@@ -1,11 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
 import { Discover } from "@/components/watch/discover";
 import { createPortal } from "react-dom";
 import { useMusicPlayer, type VideoInfo } from "@/lib/music-player-context";
 import { apiClient, type Playlist, type PlaylistItem } from "@/integrations/api/client";
 import { Button } from "@/components/ui/button";
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { toast } from "sonner";
 import {
   Play,
@@ -16,20 +16,11 @@ import {
   Search,
   ChevronUp,
   ChevronDown,
-  Music2,
   ExternalLink,
   AlertCircle,
-  Check,
   X,
-  FolderPlus,
-  ThumbsUp,
-  ListOrdered,
   Shuffle,
   Repeat,
-  Compass,
-  Headphones,
-  Tv,
-  RefreshCw,
   Loader2,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -202,24 +193,16 @@ function VideoCard({
             {isActive && isPlaying ? <Pause className="h-5 w-5" /> : <Play className="h-5 w-5 fill-current translate-x-0.5" />}
           </div>
         </div>
-        <span className="absolute bottom-2 right-2 rounded-md bg-black/80 px-2 py-0.5 text-[10px] font-bold text-white backdrop-blur-sm">
-          {video.durationSeconds > 0 ? `${Math.floor(video.durationSeconds / 60)}m` : "LIVE"}
-        </span>
       </div>
-      <div className="flex flex-1 flex-col justify-between p-3.5">
-        <div>
+      <div className="flex flex-1 items-start gap-2 p-3">
+        <div className="min-w-0 flex-1">
           <h3
             className={cn("line-clamp-2 text-sm font-medium leading-snug", isActive ? "text-primary font-semibold" : "text-foreground")}
             dangerouslySetInnerHTML={{ __html: video.title }}
           />
           <p className="mt-1 truncate text-xs text-muted-foreground">{video.channelName}</p>
         </div>
-        <div className="mt-3 flex items-center justify-between border-t border-white/5 pt-2">
-          <span className="min-w-0 text-[10px] text-muted-foreground flex items-center gap-1">
-            <Compass className="h-3 w-3 shrink-0" /> <span className="truncate">{badge ?? "YouTube Stream"}</span>
-          </span>
-          <AddToPlaylistButton video={video} playlists={playlists} onAdd={onAdd} />
-        </div>
+        <AddToPlaylistButton video={video} playlists={playlists} onAdd={onAdd} />
       </div>
     </div>
   );
@@ -227,27 +210,25 @@ function VideoCard({
 
 // ─── Main Music Page ──────────────────────────────────────────────────────────
 function MusicPage() {
-  const {
-    currentVideo, isPlaying, play, next, playPlaylist, queue,
-    isShuffle, isRepeat, toggleShuffle, toggleRepeat
-  } = useMusicPlayer();
+  const { currentVideo, isPlaying, play, playAt, playPlaylist, queue, currentIndex, isShuffle, isRepeat, toggleShuffle, toggleRepeat } =
+    useMusicPlayer();
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
   const [selectedPlaylist, setSelectedPlaylist] = useState<Playlist | null>(null);
   const [playlistItems, setPlaylistItems] = useState<PlaylistItem[]>([]);
   const [newPlaylistName, setNewPlaylistName] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
+  const [shownQuery, setShownQuery] = useState<string | null>(null); // search results showing for this query
   const [searchResults, setSearchResults] = useState<VideoInfo[]>([]);
   const [isSearching, setIsSearching] = useState(false);
-  // Recommendations are the landing view until something is playing
-  const [activeMainTab, setActiveMainTab] = useState<"foryou" | "player" | "search">(() =>
-    currentVideo ? "player" : "foryou"
-  );
-  const [liked, setLiked] = useState(false);
-  const [showCreateModal, setShowCreateModal] = useState(false);
+  const [showPlaylists, setShowPlaylists] = useState(false);
+  const contentRef = useRef<HTMLDivElement>(null);
 
   const youtubeApiKey = import.meta.env.VITE_YOUTUBE_API_KEY || "";
 
-  useEffect(() => { loadPlaylists(); }, []);
+  useEffect(() => {
+    loadPlaylists();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     if (selectedPlaylist) loadPlaylistItems(selectedPlaylist.id);
@@ -259,43 +240,41 @@ function MusicPage() {
       const data = await apiClient.playlists.getAll();
       setPlaylists(data);
       if (data.length > 0 && !selectedPlaylist) setSelectedPlaylist(data[0]);
-    } catch { toast.error("Failed to load playlists"); }
+    } catch {
+      toast.error("Failed to load playlists");
+    }
   };
 
   const loadPlaylistItems = async (id: string) => {
     try {
-      const data = await apiClient.playlists.getItems(id);
-      setPlaylistItems(data);
-    } catch { toast.error("Failed to load playlist items"); }
+      setPlaylistItems(await apiClient.playlists.getItems(id));
+    } catch {
+      toast.error("Failed to load playlist items");
+    }
   };
 
   const handleCreatePlaylist = async (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
+    e?.preventDefault();
     if (!newPlaylistName.trim()) return;
     try {
       const created = await apiClient.playlists.create(newPlaylistName.trim());
       setPlaylists((prev) => [created, ...prev]);
       setSelectedPlaylist(created);
       setNewPlaylistName("");
-      setShowCreateModal(false);
-      toast.success(`Playlist "${created.name}" created!`);
-    } catch (err) {
-      console.error("Failed to create playlist:", err);
+      toast.success(`Playlist "${created.name}" created`);
+    } catch {
       toast.error("Failed to create playlist");
     }
   };
 
-  const handleDeletePlaylist = async (id: string, e: React.MouseEvent) => {
-    e.stopPropagation();
-    e.preventDefault();
+  const handleDeletePlaylist = async (id: string) => {
     try {
       await apiClient.playlists.delete(id);
       const remaining = playlists.filter((p) => p.id !== id);
       setPlaylists(remaining);
       if (selectedPlaylist?.id === id) setSelectedPlaylist(remaining[0] ?? null);
       toast.success("Playlist deleted");
-    } catch (err) {
-      console.error("Failed to delete playlist:", err);
+    } catch {
       toast.error("Failed to delete playlist");
     }
   };
@@ -311,78 +290,49 @@ function MusicPage() {
     return null;
   }
 
-  const handleSearch = async (queryToSearch?: string) => {
-    const q = (queryToSearch ?? searchQuery).trim();
+  const showResults = (q: string, results: VideoInfo[]) => {
+    setSearchResults(results);
+    setShownQuery(q);
+    contentRef.current?.scrollTo({ top: 0 });
+  };
+
+  const handleSearch = async () => {
+    const q = searchQuery.trim();
     if (!q) return;
-
     setIsSearching(true);
-    const extractedId = extractYoutubeVideoId(q);
-
-    if (extractedId) {
-      try {
-        if (youtubeApiKey) {
-          const res = await fetch(
-            `https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails&id=${extractedId}&key=${youtubeApiKey}`
-          );
-          if (res.ok) {
-            const data = await res.json();
-            if (data.items && data.items.length > 0) {
-              const item = data.items[0];
-              setSearchResults([
-                {
-                  videoId: extractedId,
-                  title: item.snippet.title,
-                  channelName: item.snippet.channelTitle,
-                  thumbnail: item.snippet.thumbnails?.high?.url || item.snippet.thumbnails?.medium?.url || `https://img.youtube.com/vi/${extractedId}/hqdefault.jpg`,
-                  durationSeconds: 0,
-                },
-              ]);
-              setActiveMainTab("search");
-              setIsSearching(false);
-              return;
-            }
-          }
-        }
-      } catch (err) {
-        console.warn("API video details fetch failed, falling back to direct video card", err);
-      }
-
-      setSearchResults([
-        {
-          videoId: extractedId,
-          title: `YouTube Video (${extractedId})`,
-          channelName: "YouTube Direct Link",
-          thumbnail: `https://img.youtube.com/vi/${extractedId}/hqdefault.jpg`,
-          durationSeconds: 0,
-        },
-      ]);
-      setActiveMainTab("search");
-      setIsSearching(false);
-      return;
-    }
-
-    if (!youtubeApiKey) {
-      toast.error("Set VITE_YOUTUBE_API_KEY to enable search.");
-      setIsSearching(false);
-      return;
-    }
-
     try {
+      // A pasted YouTube link plays straight away
+      const id = extractYoutubeVideoId(q);
+      if (id) {
+        let video: VideoInfo = {
+          videoId: id,
+          title: "YouTube video",
+          channelName: "YouTube",
+          thumbnail: `https://img.youtube.com/vi/${id}/hqdefault.jpg`,
+          durationSeconds: 0,
+        };
+        if (youtubeApiKey) {
+          const res = await fetch(`https://www.googleapis.com/youtube/v3/videos?part=snippet&id=${id}&key=${youtubeApiKey}`);
+          const item = res.ok ? (await res.json()).items?.[0] : null;
+          if (item) video = toVideoInfo(id, item.snippet);
+        }
+        play(video);
+        setSearchQuery("");
+        return;
+      }
+      if (!youtubeApiKey) {
+        toast.error("Set VITE_YOUTUBE_API_KEY to enable search.");
+        return;
+      }
       const res = await fetch(
-        `https://www.googleapis.com/youtube/v3/search?part=snippet&q=${encodeURIComponent(q)}&type=video&key=${youtubeApiKey}&maxResults=12`
+        `https://www.googleapis.com/youtube/v3/search?part=snippet&q=${encodeURIComponent(q)}&type=video&videoEmbeddable=true&key=${youtubeApiKey}&maxResults=20`
       );
       if (!res.ok) throw new Error();
       const data = await res.json();
-      setSearchResults(
-        data.items.map((item: any) => ({
-          videoId: item.id.videoId,
-          title: item.snippet.title,
-          channelName: item.snippet.channelTitle,
-          thumbnail: item.snippet.thumbnails?.high?.url || item.snippet.thumbnails?.medium?.url || `https://img.youtube.com/vi/${item.id.videoId}/hqdefault.jpg`,
-          durationSeconds: 0,
-        }))
+      showResults(
+        q,
+        (data.items ?? []).filter((i: any) => i.id?.videoId).map((i: any) => toVideoInfo(i.id.videoId, i.snippet))
       );
-      setActiveMainTab("search");
     } catch {
       toast.error("YouTube search failed");
     } finally {
@@ -390,569 +340,370 @@ function MusicPage() {
     }
   };
 
-  const handlePlayTrack = (video: VideoInfo) => {
-    play(video);
-    setActiveMainTab("player");
+  // Play from a list: the rest of the list plays next, then similar videos (like YouTube)
+  const playFromList = (video: VideoInfo, list: VideoInfo[]) => {
+    play(video, list);
+    contentRef.current?.scrollTo({ top: 0, behavior: "smooth" });
   };
 
+  const playlistVideos: VideoInfo[] = useMemo(
+    () =>
+      playlistItems.map((item) => ({
+        videoId: item.videoId,
+        title: item.title,
+        channelName: item.channelName,
+        thumbnail: item.thumbnail,
+        durationSeconds: item.durationSeconds,
+      })),
+    [playlistItems]
+  );
+
   const handlePlayPlaylistItem = (index: number) => {
-    if (!playlistItems.length) return;
-    const queueVideos: VideoInfo[] = playlistItems.map((item) => ({
-      videoId: item.videoId,
-      title: item.title,
-      channelName: item.channelName,
-      thumbnail: item.thumbnail,
-      durationSeconds: item.durationSeconds,
-    }));
-    playPlaylist(queueVideos, index);
-    setActiveMainTab("player");
+    if (!playlistVideos.length) return;
+    playPlaylist(playlistVideos, index);
+    setShowPlaylists(false);
   };
 
   const handleAddToPlaylist = async (video: VideoInfo, playlistId: string) => {
     if (selectedPlaylist?.id === playlistId && playlistItems.some((i) => i.videoId === video.videoId)) {
-      toast.info("This song is already in this playlist!");
+      toast.info("Already in this playlist");
       return;
     }
     try {
       await apiClient.playlists.addItem(playlistId, video);
       if (selectedPlaylist?.id === playlistId) loadPlaylistItems(playlistId);
-      setPlaylists((prev) => prev.map((p) => p.id === playlistId ? { ...p, itemCount: (p.itemCount ?? 0) + 1 } : p));
-      toast.success("Added to playlist!");
-    } catch (e) {
-      console.error("handleAddToPlaylist failed", e);
-      toast.info("This song is already in this playlist!");
+      setPlaylists((prev) => prev.map((p) => (p.id === playlistId ? { ...p, itemCount: (p.itemCount ?? 0) + 1 } : p)));
+      toast.success("Added to playlist");
+    } catch {
+      toast.info("Already in this playlist");
     }
   };
 
-  const handleRemoveFromPlaylist = async (itemId: string, e: React.MouseEvent) => {
-    e.stopPropagation();
-    e.preventDefault();
+  const handleRemoveFromPlaylist = async (itemId: string) => {
     if (!selectedPlaylist) return;
     try {
       await apiClient.playlists.removeItem(selectedPlaylist.id, itemId);
       setPlaylistItems((prev) => prev.filter((i) => i.id !== itemId));
-      setPlaylists((prev) => prev.map((p) => p.id === selectedPlaylist.id ? { ...p, itemCount: Math.max(0, (p.itemCount ?? 1) - 1) } : p));
-      toast.success("Removed from playlist");
-    } catch (err) {
-      console.error("Failed to remove track:", err);
-      toast.error("Failed to remove track");
+      setPlaylists((prev) =>
+        prev.map((p) => (p.id === selectedPlaylist.id ? { ...p, itemCount: Math.max(0, (p.itemCount ?? 1) - 1) } : p))
+      );
+    } catch {
+      toast.error("Failed to remove");
     }
   };
 
-  const handleMoveItem = async (index: number, direction: "up" | "down", e: React.MouseEvent) => {
-    e.stopPropagation();
-    e.preventDefault();
+  const handleMoveItem = async (index: number, direction: "up" | "down") => {
     if (!selectedPlaylist) return;
-    const newItems = [...playlistItems];
     const target = direction === "up" ? index - 1 : index + 1;
-    if (target < 0 || target >= newItems.length) return;
+    if (target < 0 || target >= playlistItems.length) return;
+    const newItems = [...playlistItems];
     [newItems[index], newItems[target]] = [newItems[target], newItems[index]];
     setPlaylistItems(newItems);
     try {
       await apiClient.playlists.reorderItems(selectedPlaylist.id, newItems.map((item, idx) => ({ id: item.id, position: idx })));
-    } catch (err) {
-      console.error("Failed to reorder:", err);
+    } catch {
       toast.error("Failed to reorder");
       loadPlaylistItems(selectedPlaylist.id);
     }
   };
 
-  const playEntirePlaylist = () => {
-    handlePlayPlaylistItem(0);
-  };
-
-
-  const iframeSrc = currentVideo
-    ? `https://www.youtube.com/embed/${currentVideo.videoId}?autoplay=1&enablejsapi=1&origin=${encodeURIComponent(window.location.origin)}`
-    : null;
+  const upNext = queue.slice(currentIndex + 1, currentIndex + 21).map((v, k) => ({ v, index: currentIndex + 1 + k }));
 
   return (
     <div className="flex h-[calc(100dvh-48px)] flex-col overflow-hidden bg-cozy-grain text-foreground lg:h-dvh">
-
-      <header className="shrink-0 flex flex-col md:flex-row md:items-center justify-between gap-3 sm:gap-4 border-b border-white/5 px-4 sm:px-6 py-3 sm:py-4 bg-background/40 backdrop-blur-md">
-        <div className="flex items-center justify-between gap-3 w-full md:w-auto">
-          <div className="flex items-center gap-3">
-            <h1 className="font-display text-xl sm:text-3xl font-semibold text-foreground">Watch</h1>
-          </div>
-
-          <Button
-            size="sm"
-            onClick={() => setShowCreateModal(true)}
-            className="md:hidden rounded-xl bg-primary text-primary-foreground hover:bg-primary/95 text-xs font-semibold gap-1.5 shadow-sm shrink-0"
-          >
-            <FolderPlus className="h-3.5 w-3.5" /> <span className="hidden xs:inline">New Playlist</span>
-          </Button>
-        </div>
-
-        {/* Search Bar — takes full width on mobile so input text is spacious & readable */}
+      {/* Header: title, search, playlists */}
+      <header className="flex shrink-0 items-center gap-3 border-b border-white/5 bg-background/40 px-4 py-3 backdrop-blur-md sm:px-6">
+        <h1 className="hidden font-display text-2xl font-semibold text-foreground sm:block">Watch</h1>
         <form
-          onSubmit={(e) => { e.preventDefault(); handleSearch(); }}
-          className="flex w-full md:flex-1 md:max-w-2xl md:mx-4 items-center"
+          onSubmit={(e) => {
+            e.preventDefault();
+            handleSearch();
+          }}
+          className="relative mx-auto flex min-w-0 max-w-2xl flex-1 items-center"
         >
-          <div className="relative flex flex-1 items-center min-w-0">
-            <Search className="absolute left-3 text-muted-foreground h-4 w-4 pointer-events-none shrink-0" />
-            <input
-              type="text"
-              placeholder="Search podcasts, music, documentaries…"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="h-10 w-full rounded-l-xl border border-white/10 bg-white/[0.04] pl-9 pr-8 text-xs sm:text-sm text-foreground placeholder:text-muted-foreground/60 focus:border-primary/40 focus:outline-none focus:ring-1 focus:ring-primary/30 transition"
-            />
-            {searchQuery && (
-              <button type="button" onClick={() => setSearchQuery("")} className="absolute right-3 text-muted-foreground hover:text-foreground">
+          <Search className="pointer-events-none absolute left-3 h-4 w-4 text-muted-foreground" />
+          <input
+            type="text"
+            placeholder="Search or paste a YouTube link"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            className="h-10 w-full rounded-full border border-white/10 bg-white/[0.04] pl-9 pr-10 text-sm text-foreground placeholder:text-muted-foreground/60 transition focus:border-primary/40 focus:outline-none focus:ring-1 focus:ring-primary/30"
+          />
+          {isSearching ? (
+            <Loader2 className="absolute right-3 h-4 w-4 animate-spin text-muted-foreground" />
+          ) : (
+            searchQuery && (
+              <button type="button" onClick={() => setSearchQuery("")} className="absolute right-3 text-muted-foreground hover:text-foreground" aria-label="Clear">
                 <X className="h-4 w-4" />
               </button>
-            )}
-          </div>
-          <Button
-            type="submit"
-            disabled={isSearching}
-            className="h-10 rounded-r-xl rounded-l-none border border-l-0 border-white/10 bg-primary/20 px-4 sm:px-5 text-primary hover:bg-primary/30 transition disabled:opacity-50 shrink-0"
-          >
-            {isSearching
-              ? <span className="h-4 w-4 rounded-full border-2 border-primary border-r-transparent animate-spin" />
-              : <Search className="h-4 w-4" />}
-          </Button>
+            )
+          )}
         </form>
-
         <Button
           size="sm"
-          onClick={() => setShowCreateModal(true)}
-          className="hidden md:flex rounded-xl bg-primary text-primary-foreground hover:bg-primary/95 text-xs font-semibold gap-1.5 shadow-sm shrink-0"
+          variant="outline"
+          onClick={() => setShowPlaylists(true)}
+          className="h-10 shrink-0 gap-1.5 rounded-full border-white/10 bg-white/[0.04] px-4 text-xs font-semibold"
         >
-          <FolderPlus className="h-3.5 w-3.5" /> New Playlist
+          <ListMusic className="h-4 w-4" /> <span className="hidden sm:inline">Playlists</span>
         </Button>
       </header>
 
       {!youtubeApiKey && (
-        <div className="mx-6 mt-4 shrink-0 flex items-center gap-3 rounded-2xl border border-amber-500/20 bg-amber-500/10 p-3.5 text-xs text-amber-200">
+        <div className="mx-4 mt-3 flex shrink-0 items-center gap-3 rounded-2xl border border-amber-500/20 bg-amber-500/10 p-3 text-xs text-amber-200 sm:mx-6">
           <AlertCircle className="h-4 w-4 shrink-0 text-amber-400" />
-          <p>
-            YouTube API Key missing. Add <code className="bg-black/40 px-1.5 py-0.5 rounded text-amber-300">VITE_YOUTUBE_API_KEY</code> to <code className="bg-black/40 px-1.5 py-0.5 rounded text-amber-300">.env</code> to enable recommendations and live search.
-          </p>
+          <p>Add VITE_YOUTUBE_API_KEY to enable Discover and search.</p>
         </div>
       )}
 
-      {/* ── Main Layout ── */}
-      {/* Header and tabs stay put; only the videos scroll (each column on its own on large screens) */}
-      <main className="mx-auto min-h-0 w-full max-w-[1600px] flex-1 overflow-y-auto overscroll-contain px-4 lg:overflow-hidden lg:px-8">
-        <div className="grid gap-8 lg:h-full lg:grid-cols-[1fr_400px]">
-
-          {/* LEFT: Tabbed Main Stage */}
-          <div className="min-w-0 lg:flex lg:min-h-0 lg:flex-col">
-
-            {/* Tab Navigation */}
-            <div className="sticky top-0 z-10 -mx-4 flex shrink-0 items-center gap-2 overflow-x-auto border-b border-white/10 bg-background/85 px-4 pb-3 pt-4 backdrop-blur-md scrollbar-none lg:static lg:mx-0 lg:bg-transparent lg:px-0 lg:pt-6 lg:backdrop-blur-none">
-              {(["foryou", "player", "search"] as const).map((tab) => (
-                <button
-                  key={tab}
-                  onClick={() => setActiveMainTab(tab)}
-                  className={cn(
-                    "flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition border",
-                    activeMainTab === tab
-                      ? "border-primary/40 bg-primary/20 text-primary shadow-soft"
-                      : "border-white/5 bg-white/[0.03] text-muted-foreground hover:border-white/15 hover:text-foreground"
-                  )}
-                >
-                  {tab === "player" && <Tv className="h-4 w-4" />}
-                  {tab === "search" && <Search className="h-4 w-4" />}
-                  <span>{tab === "player" ? "Now Playing" : tab === "search" ? "Search Results" : "Discover"}</span>
-                  {tab === "player" && currentVideo && (
-                    <span className="flex h-2 w-2 relative">
-                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-primary opacity-75" />
-                      <span className="relative inline-flex rounded-full h-2 w-2 bg-primary" />
-                    </span>
-                  )}
-                  {tab === "search" && searchResults.length > 0 && (
-                    <span className="rounded-full bg-primary/20 text-primary px-2 text-xs">{searchResults.length}</span>
-                  )}
-                </button>
-              ))}
-            </div>
-
-            <div className="space-y-4 pb-10 pt-4 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:overscroll-contain lg:pr-2">
-            {/* ─────────────────────────────────────────────────
-                PLAYER TAB — always in DOM to keep iframe alive.
-                Hidden via CSS when another tab is active.
-            ───────────────────────────────────────────────── */}
-            <div className={cn("space-y-4", activeMainTab !== "player" && "hidden")}>
-              {/* YouTube Iframe Slot — GlobalAudioPlayer positions the persistent iframe right here */}
-              <div
-                id="music-player-slot"
-                className="relative aspect-video w-full overflow-hidden rounded-2xl border border-white/10 bg-black shadow-2xl"
-              >
-                {!currentVideo && (
-                  <div className="flex h-full w-full flex-col items-center justify-center gap-4 bg-gradient-to-br from-sidebar to-background p-8 text-center">
-                    <div className="relative flex h-24 w-24 items-center justify-center rounded-full bg-primary/10 border border-primary/20">
-                      <Music2 className="h-12 w-12 text-primary animate-pulse" />
-                    </div>
-                    <div>
-                      <h2 className="text-xl font-bold text-foreground">Select a video or playlist</h2>
-                      <p className="mt-1 text-sm text-muted-foreground max-w-sm">
-                        Pick something from Discover or search to start watching.
-                      </p>
-                    </div>
-                  </div>
-                )}
-              </div>
-
-
-              {/* Video info + actions */}
-              {currentVideo && (
-                <div className="glass-card space-y-4 rounded-2xl p-5">
-                  <h1 className="text-xl font-bold text-foreground leading-snug" dangerouslySetInnerHTML={{ __html: currentVideo.title }} />
-                  <div className="flex flex-wrap items-center justify-between gap-4 border-t border-white/5 pt-4">
-                    <div className="flex items-center gap-3">
-                      <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-br from-primary via-primary to-accent font-bold text-primary-foreground shadow-md">
-                        {currentVideo.channelName.charAt(0).toUpperCase()}
-                      </div>
-                      <div>
-                        <p className="font-semibold text-sm text-foreground">{currentVideo.channelName}</p>
-                        <p className="text-xs text-muted-foreground">YouTube Creator</p>
-                      </div>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        onClick={() => setLiked(!liked)}
-                        className={cn(
-                          "flex items-center gap-1.5 rounded-full border px-4 py-2 text-xs font-medium transition",
-                          liked ? "border-primary/40 bg-primary/20 text-primary" : "border-white/10 bg-white/5 text-foreground hover:bg-white/10"
-                        )}
-                      >
-                        <ThumbsUp className="h-4 w-4" />
-                        <span>{liked ? "Liked" : "Like"}</span>
-                      </button>
-                      <AddToPlaylistButton video={currentVideo} playlists={playlists} onAdd={handleAddToPlaylist} variant="pill" />
-                      <a
-                        href={`https://youtube.com/watch?v=${currentVideo.videoId}`}
-                        target="_blank" rel="noreferrer"
-                        className="flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-4 py-2 text-xs font-medium text-foreground hover:bg-white/10 transition"
-                      >
-                        <ExternalLink className="h-3.5 w-3.5" />
-                        <span>YouTube</span>
-                      </a>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* ─────────────────────────────────────────────────
-                Now-Playing pill on Search / Curated tabs
-            ───────────────────────────────────────────────── */}
-            {currentVideo && activeMainTab !== "player" && (
-              <button
-                onClick={() => setActiveMainTab("player")}
-                className="flex w-full items-center gap-3 rounded-2xl border border-primary/30 bg-primary/10 px-4 py-3 text-left hover:bg-primary/15 transition"
-              >
-                <div className="relative h-10 w-14 shrink-0 overflow-hidden rounded-xl">
-                  <img src={currentVideo.thumbnail} alt="" className="h-full w-full object-cover" />
-                  {isPlaying && (
-                    <div className="absolute inset-0 flex items-center justify-center bg-black/50 rounded-xl">
-                      <span className="flex items-end gap-[2px] h-3">
-                        {[0, 1, 2].map((i) => (
-                          <span
-                            key={i}
-                            className="w-[2.5px] rounded-full bg-primary animate-bounce"
-                            style={{ height: `${6 + i * 3}px`, animationDelay: `${i * 0.1}s` }}
-                          />
-                        ))}
-                      </span>
-                    </div>
-                  )}
-                </div>
+      <main ref={contentRef} className="mx-auto min-h-0 w-full max-w-[1600px] flex-1 overflow-y-auto overscroll-contain px-4 pb-10 lg:px-8">
+        {/* Now playing */}
+        {currentVideo && (
+          <section className="grid gap-6 pt-5 lg:grid-cols-[minmax(0,1fr)_360px]">
+            <div className="min-w-0">
+              {/* GlobalAudioPlayer places the live YouTube player over this box */}
+              <div id="music-player-slot" className="relative aspect-video w-full overflow-hidden rounded-2xl border border-white/10 bg-black shadow-2xl" />
+              <div className="mt-3 flex flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-xs font-semibold text-primary">{isPlaying ? "Now Playing" : "Paused"}</p>
-                  <p className="truncate text-sm font-medium text-foreground" dangerouslySetInnerHTML={{ __html: currentVideo.title }} />
-                  <p className="truncate text-xs text-muted-foreground">{currentVideo.channelName}</p>
+                  <h2 className="line-clamp-2 text-base font-semibold leading-snug text-foreground sm:text-lg" dangerouslySetInnerHTML={{ __html: currentVideo.title }} />
+                  <p className="mt-0.5 text-xs text-muted-foreground">{currentVideo.channelName}</p>
                 </div>
-                <span className="rounded-xl border border-primary/30 bg-primary/10 px-2.5 py-1 text-[10px] font-medium text-primary shrink-0">
-                  ▶ Back to Player
-                </span>
-              </button>
-            )}
-
-            {/* ─────────────────────────────────────────────────
-                SEARCH RESULTS TAB
-            ───────────────────────────────────────────────── */}
-            {activeMainTab === "search" && (
-              <div className="space-y-4">
-                <div className="flex items-center justify-between border-b border-white/10 pb-3">
-                  <h2 className="text-base font-bold text-foreground flex items-center gap-2">
-                    <Search className="h-4 w-4 text-primary" />
-                    {searchQuery ? `Results for "${searchQuery}"` : "YouTube Search Results"}
-                  </h2>
-                  <span className="text-xs text-muted-foreground">{searchResults.length} videos found</span>
-                </div>
-
-                {searchResults.length === 0 ? (
-                  <div className="flex flex-col items-center justify-center py-20 text-center glass-card rounded-2xl">
-                    <Search className="h-12 w-12 text-muted-foreground/30 mb-3" />
-                    <h3 className="text-base font-bold text-foreground">No search results yet</h3>
-                    <p className="text-xs text-muted-foreground mt-1 max-w-xs">
-                      Type in the search bar above or pick a quick tag to find tracks.
-                    </p>
-                  </div>
-                ) : (
-                  <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-                    {searchResults.map((video) => (
-                      <VideoCard
-                        key={video.videoId}
-                        video={video}
-                        isActive={currentVideo?.videoId === video.videoId}
-                        isPlaying={isPlaying}
-                        playlists={playlists}
-                        onPlay={() => handlePlayTrack(video)}
-                        onAdd={handleAddToPlaylist}
-                      />
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* ─────────────────────────────────────────────────
-                FOR YOU (recommendations) TAB
-            ───────────────────────────────────────────────── */}
-            {activeMainTab === "foryou" && (
-              youtubeApiKey ? (
-                <Discover
-                  apiKey={youtubeApiKey}
-                  activeVideoId={currentVideo?.videoId ?? null}
-                  onPlay={(video, queueVideos) => {
-                    play(video, queueVideos);
-                    setActiveMainTab("player");
-                  }}
-                  renderActions={(video) => (
-                    <AddToPlaylistButton video={video} playlists={playlists} onAdd={handleAddToPlaylist} />
-                  )}
-                />
-              ) : (
-                <div className="flex flex-col items-center justify-center py-16 text-center glass-card rounded-2xl">
-                  <Compass className="h-12 w-12 text-muted-foreground/30 mb-3" />
-                  <h3 className="text-base font-bold text-foreground">Discover needs a YouTube API key</h3>
-                  <p className="text-xs text-muted-foreground mt-1 max-w-xs">
-                    Add VITE_YOUTUBE_API_KEY to your .env to browse podcasts, music and documentaries here.
-                  </p>
-                </div>
-              )
-            )}
-            </div>
-          </div>
-
-          {/* RIGHT: Playlist Sidebar */}
-          <div className="space-y-4 pb-10 lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain lg:pt-6 lg:pr-1">
-            {/* Playlist selector panel */}
-            <div className="glass-card rounded-2xl p-5 shadow-xl">
-              <div className="flex items-center justify-between mb-4">
                 <div className="flex items-center gap-2">
-                  <ListOrdered className="h-5 w-5 text-primary" />
-                  <h2 className="font-display text-base font-bold text-foreground">Up Next & Playlists</h2>
+                  <AddToPlaylistButton video={currentVideo} playlists={playlists} onAdd={handleAddToPlaylist} variant="pill" />
+                  <a
+                    href={`https://youtube.com/watch?v=${currentVideo.videoId}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    title="Open on YouTube"
+                    className="grid h-8 w-8 place-items-center rounded-full border border-white/10 bg-white/5 text-muted-foreground transition hover:bg-white/10 hover:text-foreground"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" />
+                  </a>
                 </div>
-                {playlistItems.length > 0 && (
-                  <Button size="sm" onClick={playEntirePlaylist} className="h-8 rounded-xl bg-primary text-primary-foreground hover:bg-primary/95 text-xs px-3 font-semibold gap-1.5 shadow-sm">
-                    <Play className="h-3 w-3 fill-current" /> Play All
-                  </Button>
-                )}
               </div>
+            </div>
 
-              {playlists.length > 0 ? (
-                <div className="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto pr-1">
-                  {playlists.map((p) => {
-                    const isSelected = selectedPlaylist?.id === p.id;
-                    return (
-                      <button
-                        key={p.id}
-                        onClick={() => setSelectedPlaylist(p)}
-                        className={cn(
-                          "flex items-center gap-2 rounded-xl border px-3 py-1.5 text-xs font-medium transition",
-                          isSelected
-                            ? "border-primary/40 bg-primary/20 text-primary font-semibold"
-                            : "border-white/8 bg-white/[0.03] text-muted-foreground hover:bg-white/[0.06] hover:text-foreground"
-                        )}
-                      >
-                        {isSelected && <Check className="h-3 w-3 text-primary" />}
-                        <span className="truncate max-w-[110px]">{p.name}</span>
-                        <span className="rounded-full bg-white/10 px-1.5 text-[10px] text-foreground">{p.itemCount ?? 0}</span>
-                        <span
-                          role="button"
-                          title="Delete playlist"
-                          onClick={(e) => handleDeletePlaylist(p.id, e)}
-                          className="grid h-4 w-4 place-items-center rounded-full text-muted-foreground hover:bg-red-500/20 hover:text-red-400 transition"
-                        >
-                          <X className="h-3 w-3" />
+            {/* Up next */}
+            <aside className="min-w-0 lg:max-h-[calc(100dvh-140px)] lg:overflow-y-auto lg:pr-1">
+              <div className="mb-2 flex items-center justify-between">
+                <h3 className="text-sm font-semibold text-foreground">Up next</h3>
+                <div className="flex items-center gap-1">
+                  <button
+                    onClick={toggleShuffle}
+                    title="Shuffle"
+                    className={cn("grid h-7 w-7 place-items-center rounded-lg transition", isShuffle ? "bg-primary/20 text-primary" : "text-muted-foreground hover:bg-white/10 hover:text-foreground")}
+                  >
+                    <Shuffle className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    onClick={toggleRepeat}
+                    title="Repeat this video"
+                    className={cn("grid h-7 w-7 place-items-center rounded-lg transition", isRepeat ? "bg-primary/20 text-primary" : "text-muted-foreground hover:bg-white/10 hover:text-foreground")}
+                  >
+                    <Repeat className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+              {upNext.length === 0 ? (
+                <p className="flex items-center gap-2 rounded-xl border border-dashed border-white/10 px-3 py-6 text-xs text-muted-foreground">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" /> Finding more like this…
+                </p>
+              ) : (
+                <ul className="space-y-1">
+                  {upNext.map(({ v, index }) => (
+                    <li key={`${v.videoId}-${index}`}>
+                      <button onClick={() => playAt(index)} className="group flex w-full items-center gap-2.5 rounded-xl p-1.5 text-left transition hover:bg-white/5">
+                        <img src={v.thumbnail} alt="" loading="lazy" className="h-14 w-24 shrink-0 rounded-lg bg-black object-cover" />
+                        <span className="min-w-0 flex-1">
+                          <span className="line-clamp-2 text-xs font-medium leading-snug text-foreground" dangerouslySetInnerHTML={{ __html: v.title }} />
+                          <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">{v.channelName}</span>
                         </span>
                       </button>
-                    );
-                  })}
-                </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </aside>
+          </section>
+        )}
+
+        {/* Search results or Discover */}
+        <section className="pt-6">
+          {shownQuery !== null ? (
+            <div className="space-y-4">
+              <div className="flex items-center justify-between gap-3">
+                <h2 className="truncate text-base font-semibold text-foreground">Results for “{shownQuery}”</h2>
+                <button
+                  onClick={() => {
+                    setShownQuery(null);
+                    setSearchResults([]);
+                  }}
+                  className="flex shrink-0 items-center gap-1 rounded-full border border-white/10 px-3 py-1.5 text-xs text-muted-foreground transition hover:text-foreground"
+                >
+                  <X className="h-3.5 w-3.5" /> Back to Discover
+                </button>
+              </div>
+              {searchResults.length === 0 ? (
+                <p className="rounded-2xl border border-dashed border-white/10 py-16 text-center text-sm text-muted-foreground">No videos found.</p>
               ) : (
-                <div className="text-center py-4 border border-dashed border-white/10 rounded-xl">
-                  <p className="text-xs text-muted-foreground">No playlists yet</p>
-                  <Button size="sm" onClick={() => setShowCreateModal(true)} className="mt-2 text-xs bg-primary/20 text-primary hover:bg-primary/30 h-7 rounded-lg">
-                    + Create First Playlist
-                  </Button>
+                <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                  {searchResults.map((video) => (
+                    <VideoCard
+                      key={video.videoId}
+                      video={video}
+                      isActive={currentVideo?.videoId === video.videoId}
+                      isPlaying={isPlaying}
+                      playlists={playlists}
+                      onPlay={() => playFromList(video, searchResults)}
+                      onAdd={handleAddToPlaylist}
+                    />
+                  ))}
                 </div>
               )}
             </div>
-
-            {/* Playlist track queue */}
-            <div className="glass-card rounded-2xl p-4 min-h-[450px] flex flex-col">
-              {selectedPlaylist ? (
-                <>
-                  <div className="flex items-center justify-between border-b border-white/10 pb-3 mb-3 px-1">
-                    <div>
-                      <h3 className="text-sm font-bold text-foreground">{selectedPlaylist.name}</h3>
-                      <p className="text-xs text-muted-foreground">{playlistItems.length} songs in queue</p>
-                    </div>
-                    <div className="flex items-center gap-1">
-                      <button
-                        onClick={toggleShuffle}
-                        className={cn(
-                          "grid h-7 w-7 place-items-center rounded-lg transition",
-                          isShuffle ? "text-primary bg-primary/20 border border-primary/20" : "text-muted-foreground hover:bg-white/10 hover:text-foreground"
-                        )}
-                        title="Shuffle queue"
-                      >
-                        <Shuffle className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        onClick={toggleRepeat}
-                        className={cn(
-                          "grid h-7 w-7 place-items-center rounded-lg transition",
-                          isRepeat ? "text-primary bg-primary/20 border border-primary/20" : "text-muted-foreground hover:bg-white/10 hover:text-foreground"
-                        )}
-                        title="Repeat current"
-                      >
-                        <Repeat className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="flex-1 space-y-2 max-h-[500px] overflow-y-auto pr-1">
-                    {playlistItems.length === 0 ? (
-                      <div className="flex flex-col items-center justify-center py-16 text-center">
-                        <Music2 className="h-10 w-10 text-muted-foreground/30 mb-2" />
-                        <p className="text-sm font-medium text-foreground">Playlist is empty</p>
-                        <p className="text-xs text-muted-foreground mt-1 max-w-[200px]">
-                          Click <Plus className="inline h-3 w-3 text-primary" /> on any video to add it here.
-                        </p>
-                      </div>
-                    ) : (
-                      playlistItems.map((item, index) => {
-                        const video: VideoInfo = {
-                          videoId: item.videoId, title: item.title,
-                          channelName: item.channelName, thumbnail: item.thumbnail,
-                          durationSeconds: item.durationSeconds,
-                        };
-                        const active = currentVideo?.videoId === item.videoId;
-                        return (
-                          <div
-                            key={item.id}
-                            onClick={() => handlePlayPlaylistItem(index)}
-                            className={cn(
-                              "group relative flex items-center gap-2.5 rounded-xl border p-2 transition cursor-pointer select-none",
-                              active ? "border-primary/40 bg-primary/10" : "border-white/5 bg-white/[0.02] hover:border-white/15 hover:bg-white/5"
-                            )}
-                          >
-
-                            <span className="text-xs font-bold text-muted-foreground w-4 text-center shrink-0 pointer-events-none">{index + 1}</span>
-
-                            <div className="relative h-10 w-14 shrink-0 overflow-hidden rounded-lg bg-black pointer-events-none">
-                              <img src={item.thumbnail} alt="" className="h-full w-full object-cover" loading="lazy" />
-                              {active && isPlaying && (
-                                <div className="absolute inset-0 flex items-center justify-center bg-black/60">
-                                  <span className="flex items-end gap-[2px] h-3">
-                                    {[0, 1, 2].map((i) => (
-                                      <span key={i} className="w-[2.5px] rounded-full bg-primary animate-bounce"
-                                        style={{ height: `${6 + i * 3}px`, animationDelay: `${i * 0.1}s` }} />
-                                    ))}
-                                  </span>
-                                </div>
-                              )}
-                            </div>
-
-                            <div className="min-w-0 flex-1 pointer-events-none">
-                              <p
-                                className={cn("line-clamp-1 text-xs font-semibold leading-tight", active ? "text-primary" : "text-foreground")}
-                                dangerouslySetInnerHTML={{ __html: item.title }}
-                              />
-                              <p className="truncate text-[10px] text-muted-foreground mt-0.5">{item.channelName}</p>
-                            </div>
-
-                            {/* Controls — visible on mobile/touch, hover-revealed on desktop */}
-                            <div className="flex items-center gap-0.5 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
-                              <button
-                                onClick={(e) => { e.stopPropagation(); handleMoveItem(index, "up", e); }}
-                                disabled={index === 0}
-                                className="grid h-6 w-6 place-items-center rounded text-muted-foreground hover:bg-white/10 hover:text-foreground disabled:opacity-20 transition"
-                              >
-                                <ChevronUp className="h-3.5 w-3.5" />
-                              </button>
-                              <button
-                                onClick={(e) => { e.stopPropagation(); handleMoveItem(index, "down", e); }}
-                                disabled={index === playlistItems.length - 1}
-                                className="grid h-6 w-6 place-items-center rounded text-muted-foreground hover:bg-white/10 hover:text-foreground disabled:opacity-20 transition"
-                              >
-                                <ChevronDown className="h-3.5 w-3.5" />
-                              </button>
-                              <button
-                                onClick={(e) => { e.stopPropagation(); handleRemoveFromPlaylist(item.id, e); }}
-                                className="grid h-6 w-6 place-items-center rounded text-muted-foreground hover:bg-white/10 hover:text-red-400 transition"
-                                title="Remove from playlist"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
-                            </div>
-                          </div>
-                        );
-                      })
-                    )}
-                  </div>
-                </>
-              ) : (
-                <div className="flex flex-1 flex-col items-center justify-center py-16 text-center">
-                  <ListMusic className="h-10 w-10 text-muted-foreground/30 mb-2" />
-                  <p className="text-sm font-medium text-foreground">No Playlist Selected</p>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
+          ) : youtubeApiKey ? (
+            <Discover
+              apiKey={youtubeApiKey}
+              activeVideoId={currentVideo?.videoId ?? null}
+              onPlay={(video, queueVideos) => playFromList(video, queueVideos ?? [video])}
+              renderActions={(video) => <AddToPlaylistButton video={video} playlists={playlists} onAdd={handleAddToPlaylist} />}
+            />
+          ) : null}
+        </section>
       </main>
 
-      {/* ── Create Playlist Modal ── */}
-      {showCreateModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-md p-4">
-          <div className="w-full max-w-md rounded-2xl border border-white/10 bg-sidebar p-6 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-white/10 pb-4 mb-4">
-              <h3 className="text-lg font-bold text-foreground flex items-center gap-2">
-                <FolderPlus className="h-5 w-5 text-primary" /> Create New Playlist
-              </h3>
-              <button onClick={() => setShowCreateModal(false)} className="text-muted-foreground hover:text-foreground">
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-            <form onSubmit={handleCreatePlaylist} className="space-y-4">
-              <div>
-                <label className="block text-xs font-medium text-muted-foreground mb-1.5">Playlist Title</label>
-                <input
-                  type="text"
-                  placeholder="e.g., Deep Focus Beats, Ethiopian Mezmur, Calm Rain..."
-                  value={newPlaylistName}
-                  onChange={(e) => setNewPlaylistName(e.target.value)}
-                  className="w-full rounded-xl border border-white/15 bg-white/5 px-4 py-2.5 text-sm text-foreground placeholder:text-muted-foreground/60 focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
-                  autoFocus
-                />
-              </div>
-              <div className="flex justify-end gap-2 pt-2">
-                <Button type="button" onClick={() => setShowCreateModal(false)} className="bg-white/10 text-foreground hover:bg-white/15">Cancel</Button>
-                <Button type="submit" className="bg-primary text-primary-foreground hover:bg-primary/95 font-semibold">Create Playlist</Button>
-              </div>
+      {/* Playlists panel */}
+      <Sheet open={showPlaylists} onOpenChange={setShowPlaylists}>
+        <SheetContent side="right" className="flex w-full flex-col gap-0 p-0 sm:max-w-md">
+          <SheetHeader className="border-b border-white/10 p-5 pb-4">
+            <SheetTitle className="flex items-center gap-2 font-display text-lg">
+              <ListMusic className="h-5 w-5 text-primary" /> Playlists
+            </SheetTitle>
+          </SheetHeader>
+
+          <div className="space-y-3 border-b border-white/10 p-5">
+            <form onSubmit={handleCreatePlaylist} className="flex gap-2">
+              <input
+                value={newPlaylistName}
+                onChange={(e) => setNewPlaylistName(e.target.value)}
+                placeholder="New playlist name"
+                className="h-9 min-w-0 flex-1 rounded-xl border border-white/10 bg-white/[0.04] px-3 text-sm text-foreground placeholder:text-muted-foreground/60 focus:border-primary/40 focus:outline-none"
+              />
+              <Button type="submit" size="sm" className="h-9 gap-1 rounded-xl" disabled={!newPlaylistName.trim()}>
+                <Plus className="h-3.5 w-3.5" /> Create
+              </Button>
             </form>
+            {playlists.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {playlists.map((p) => {
+                  const isSelected = selectedPlaylist?.id === p.id;
+                  return (
+                    <button
+                      key={p.id}
+                      onClick={() => setSelectedPlaylist(p)}
+                      className={cn(
+                        "flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition",
+                        isSelected ? "border-primary/40 bg-primary/20 text-primary" : "border-white/10 text-muted-foreground hover:text-foreground"
+                      )}
+                    >
+                      <span className="max-w-[140px] truncate">{p.name}</span>
+                      <span className="rounded-full bg-white/10 px-1.5 text-[10px]">{p.itemCount ?? 0}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
-        </div>
-      )}
+
+          <div className="min-h-0 flex-1 overflow-y-auto p-5">
+            {!selectedPlaylist ? (
+              <p className="py-12 text-center text-sm text-muted-foreground">Create a playlist to save videos you love.</p>
+            ) : (
+              <>
+                <div className="mb-3 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <h3 className="truncate text-sm font-semibold text-foreground">{selectedPlaylist.name}</h3>
+                    <p className="text-xs text-muted-foreground">{playlistItems.length} videos</p>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    {playlistItems.length > 0 && (
+                      <Button size="sm" onClick={() => handlePlayPlaylistItem(0)} className="h-8 gap-1.5 rounded-full px-3 text-xs">
+                        <Play className="h-3 w-3 fill-current" /> Play all
+                      </Button>
+                    )}
+                    <button
+                      onClick={() => handleDeletePlaylist(selectedPlaylist.id)}
+                      title="Delete playlist"
+                      className="grid h-8 w-8 place-items-center rounded-full text-muted-foreground transition hover:bg-red-500/15 hover:text-red-400"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                {playlistItems.length === 0 ? (
+                  <p className="rounded-xl border border-dashed border-white/10 py-10 text-center text-xs text-muted-foreground">
+                    Tap <Plus className="inline h-3 w-3" /> on any video to add it here.
+                  </p>
+                ) : (
+                  <ul className="space-y-1">
+                    {playlistItems.map((item, index) => {
+                      const active = currentVideo?.videoId === item.videoId;
+                      return (
+                        <li
+                          key={item.id}
+                          onClick={() => handlePlayPlaylistItem(index)}
+                          className={cn("group flex cursor-pointer items-center gap-2.5 rounded-xl p-1.5 transition", active ? "bg-primary/10" : "hover:bg-white/5")}
+                        >
+                          <img src={item.thumbnail} alt="" loading="lazy" className="h-11 w-[4.5rem] shrink-0 rounded-lg bg-black object-cover" />
+                          <div className="min-w-0 flex-1">
+                            <p className={cn("line-clamp-2 text-xs font-medium leading-snug", active ? "text-primary" : "text-foreground")} dangerouslySetInnerHTML={{ __html: item.title }} />
+                            <p className="truncate text-[11px] text-muted-foreground">{item.channelName}</p>
+                          </div>
+                          <div className="flex items-center opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100">
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleMoveItem(index, "up");
+                              }}
+                              disabled={index === 0}
+                              className="grid h-6 w-6 place-items-center rounded text-muted-foreground hover:text-foreground disabled:opacity-20"
+                              aria-label="Move up"
+                            >
+                              <ChevronUp className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleMoveItem(index, "down");
+                              }}
+                              disabled={index === playlistItems.length - 1}
+                              className="grid h-6 w-6 place-items-center rounded text-muted-foreground hover:text-foreground disabled:opacity-20"
+                              aria-label="Move down"
+                            >
+                              <ChevronDown className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleRemoveFromPlaylist(item.id);
+                              }}
+                              className="grid h-6 w-6 place-items-center rounded text-muted-foreground hover:text-red-400"
+                              aria-label="Remove"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </>
+            )}
+          </div>
+        </SheetContent>
+      </Sheet>
     </div>
   );
 }
