@@ -49,10 +49,9 @@ export const Route = createFileRoute("/_authenticated/expenses")({
   component: ExpensesPage,
 });
 
-type Tab = "log" | "pacing" | "analytics" | "planned";
+type Tab = "log" | "insights" | "plan";
 type PlanPeriod = "month" | "week";
 const WEEK_OPTS = { weekStartsOn: 1 as const }; // weeks run Monday to Sunday
-type PeriodType = "today" | "week" | "month" | "last_month" | "all";
 
 const CURRENCY = "Birr";
 const NO_BUDGETS: Record<string, number> = {};
@@ -69,14 +68,6 @@ type ExpenseUi = {
 };
 const ExpenseUiCtx = createContext<ExpenseUi | null>(null);
 const useExpenseUi = () => useContext(ExpenseUiCtx)!;
-
-const PERIOD_LABELS: Record<PeriodType, string> = {
-  today: "Today",
-  week: "This week",
-  month: "This month",
-  last_month: "Last month",
-  all: "All time",
-};
 
 function money(n: number, decimals = 2) {
   return n.toLocaleString("en-US", { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
@@ -146,8 +137,7 @@ function ExpensesPage() {
     () => Object.fromEntries(Object.entries(weeklyRaw).map(([k, v]) => [k, Number(v)]).filter(([, v]) => (v as number) > 0)) as Record<string, number>,
     [weeklyRaw]
   );
-  const weeklyBudget = useMemo(() => Object.values(weeklyBudgets).reduce((s, v) => s + v, 0), [weeklyBudgets]);
-  // Which plan the Planned Purchases tab shows (so "Edit plan" from pacing opens the right one)
+  // Which plan the Plan tab shows (so "Edit plan" from pacing opens the right one)
   const [planPeriod, setPlanPeriod] = useState<PlanPeriod>("month");
 
   const now = useMemo(() => new Date(), []);
@@ -182,10 +172,9 @@ function ExpensesPage() {
   };
 
   const tabs: { id: Tab; label: string }[] = [
-    { id: "log", label: "Log Spend" },
-    { id: "pacing", label: "Budget Pacing" },
-    { id: "analytics", label: "Spend Analytics" },
-    { id: "planned", label: "Planned Purchases" },
+    { id: "log", label: "Log" },
+    { id: "insights", label: "Insights" },
+    { id: "plan", label: "Plan" },
   ];
 
   return (
@@ -213,36 +202,24 @@ function ExpensesPage() {
         <LogTab expenses={expenses} onCreate={create} onDelete={(id) => setConfirmDeleteExpenseId(id)} deleting={del.isPending} />
       )}
 
-      {activeTab === "pacing" && (
-        <PacingTab
-          now={now}
-          expenses={expenses}
-          monthlyBudget={monthlyBudget}
-          categoryBudgets={categoryBudgets}
-          spentByCategory={spentByCategoryThisMonth}
-          weeklyBudget={weeklyBudget}
-          weeklyBudgets={weeklyBudgets}
-          spentByCategoryWeek={spentByCategoryThisWeek}
-          weekStart={weekStart}
-          lastMonthStart={lastMonthStart}
-          onSetupBudget={(period) => {
-            setPlanPeriod(period);
-            setActiveTab("planned");
-          }}
-        />
-      )}
-
-      {activeTab === "analytics" && (
-        <AnalyticsTab
+      {activeTab === "insights" && (
+        <InsightsTab
           now={now}
           expenses={expenses}
           monthStart={monthStart}
           lastMonthStart={lastMonthStart}
+          weekStart={weekStart}
+          categoryBudgets={categoryBudgets}
+          weeklyBudgets={weeklyBudgets}
+          onEditPlan={(period) => {
+            setPlanPeriod(period);
+            setActiveTab("plan");
+          }}
           onDelete={(id) => setConfirmDeleteExpenseId(id)}
         />
       )}
 
-      {activeTab === "planned" && (
+      {activeTab === "plan" && (
         <PlannedTab
           categoryBudgets={categoryBudgets}
           monthlyBudget={monthlyBudget}
@@ -400,14 +377,6 @@ function LogTab({
   const daySpent = dayExpenses.reduce((s, e) => s + Number(e.amount), 0);
   const dayIn = dayIncomes.reduce((s, e) => s + Number(e.amount), 0);
 
-  // This month at a glance
-  const monthStart = startOfMonth(new Date());
-  const monthSpent = expenses.filter((e) => new Date(e.occurred_at) >= monthStart).reduce((s, e) => s + Number(e.amount), 0);
-  const monthIncome = incomes.filter((i) => new Date(i.received_at) >= monthStart).reduce((s, i) => s + Number(i.amount), 0);
-  const openDebts = debts.filter((d) => !d.settled);
-  const iOwe = openDebts.filter((d) => d.direction === "i_owe").reduce((s, d) => s + d.remaining, 0);
-  const owedToMe = openDebts.filter((d) => d.direction === "owed_to_me").reduce((s, d) => s + d.remaining, 0);
-
   const goToNextDay = () => {
     const next = new Date(selectedDate);
     next.setDate(next.getDate() + 1);
@@ -472,14 +441,6 @@ function LogTab({
 
   return (
     <div className="space-y-6">
-      {/* This month at a glance */}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <MiniStat label="Income this month" value={monthIncome} tone="good" />
-        <MiniStat label="Spent this month" value={monthSpent} />
-        <MiniStat label="You owe" value={iOwe} tone={iOwe > 0 ? "bad" : undefined} />
-        <MiniStat label="Owed to you" value={owedToMe} tone={owedToMe > 0 ? "good" : undefined} />
-      </div>
-
       <div className="grid grid-cols-1 items-start gap-6 md:grid-cols-2">
         <form onSubmit={submit} className="glass-card space-y-4 rounded-3xl p-5 sm:p-6">
           {/* Spent / Income / Debt */}
@@ -658,7 +619,7 @@ function LogTab({
                 ))}
               </ul>
             )}
-            <p className="text-[11px] text-muted-foreground/70">Looking for older entries? Open Spend Analytics for your full history.</p>
+            <p className="text-[11px] text-muted-foreground/70">Looking for older entries? Open Insights for your full history.</p>
           </div>
 
           {/* Debts */}
@@ -743,7 +704,7 @@ function ExpenseRow({ e, showTime, showDate, onDelete, disabled }: { e: Expense;
   );
 }
 
-// ─── Tab 2: Budget pacing ────────────────────────────────────────────────────
+// ─── Shared ────────────────────────────────────────────────────
 
 function PeriodSwitch({ value, onChange, labels }: { value: PlanPeriod; onChange: (p: PlanPeriod) => void; labels: [string, string] }) {
   return (
@@ -764,303 +725,108 @@ function PeriodSwitch({ value, onChange, labels }: { value: PlanPeriod; onChange
   );
 }
 
-function PacingTab(props: {
-  now: Date;
-  expenses: Expense[];
-  monthlyBudget: number;
-  categoryBudgets: Record<string, number>;
-  spentByCategory: Record<string, number>;
-  weeklyBudget: number;
-  weeklyBudgets: Record<string, number>;
-  spentByCategoryWeek: Record<string, number>;
-  weekStart: Date;
-  lastMonthStart: Date;
-  onSetupBudget: (period: PlanPeriod) => void;
-}) {
-  const [period, setPeriod] = useState<PlanPeriod>("month");
-  const isWeek = period === "week";
-  const { now, expenses, lastMonthStart, weekStart } = props;
-  // Everything below works the same for a month or a week
-  const monthlyBudget = isWeek ? props.weeklyBudget : props.monthlyBudget;
-  const categoryBudgets = isWeek ? props.weeklyBudgets : props.categoryBudgets;
-  const spentByCategory = isWeek ? props.spentByCategoryWeek : props.spentByCategory;
-  const onSetupBudget = () => props.onSetupBudget(period);
-  const periodWord = isWeek ? "week" : "month";
-  const periodName = isWeek ? "the week" : format(now, "MMMM");
+// ─── Tab 2: Insights (budget pacing + spend analytics) ───────────────────────
 
-  const daysInMonth = isWeek ? 7 : new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
-  const currentDay = isWeek ? differenceInCalendarDays(now, weekStart) + 1 : now.getDate();
-  const daysLeft = daysInMonth - currentDay + 1; // including today
-  const spent = Object.values(spentByCategory).reduce((s, v) => s + v, 0);
-  const remaining = monthlyBudget - spent;
-  const elapsedPct = (currentDay / daysInMonth) * 100;
-  const spentPct = monthlyBudget > 0 ? (spent / monthlyBudget) * 100 : 0;
-  const dailyAverage = spent / currentDay;
-  const projected = dailyAverage * daysInMonth;
-  const perDayLeft = daysLeft > 0 ? Math.max(remaining, 0) / daysLeft : 0;
-  const plannedPerDay = monthlyBudget / daysInMonth;
+type InsightPeriod = "week" | "month" | "last_month" | "all";
+const INSIGHT_LABELS: Record<InsightPeriod, string> = {
+  week: "This week",
+  month: "This month",
+  last_month: "Last month",
+  all: "All time",
+};
 
-  // Fair comparison: the previous month/week up to the same point
-  const lastMonthSamePoint = useMemo(() => {
-    let start: Date;
-    let end: Date;
-    if (isWeek) {
-      start = subDays(weekStart, 7);
-      end = endOfDay(subDays(weekStart, 7 - (currentDay - 1)));
-    } else {
-      start = lastMonthStart;
-      end = endOfDay(new Date(lastMonthStart.getFullYear(), lastMonthStart.getMonth(), Math.min(currentDay, new Date(lastMonthStart.getFullYear(), lastMonthStart.getMonth() + 1, 0).getDate())));
-    }
-    return expenses
-      .filter((e) => isWithinInterval(new Date(e.occurred_at), { start, end }))
-      .reduce((s, e) => s + Number(e.amount), 0);
-  }, [expenses, lastMonthStart, weekStart, currentDay, isWeek]);
-  const vsLast = spent - lastMonthSamePoint;
-
-  const switcher = (
-    <div className="flex justify-end">
-      <PeriodSwitch value={period} onChange={setPeriod} labels={["This month", "This week"]} />
-    </div>
-  );
-
-  if (monthlyBudget <= 0) {
-    return (
-      <div className="space-y-4">
-        {switcher}
-        <div className="glass-card mx-auto max-w-xl rounded-3xl p-8 text-center space-y-3">
-          <h2 className="font-display text-lg font-semibold text-foreground">Set a {isWeek ? "weekly" : "monthly"} budget to start pacing</h2>
-          <p className="text-sm text-muted-foreground">
-            Give each category a {isWeek ? "weekly" : "monthly"} limit and this page will tell you how much you can safely spend each day.
-          </p>
-          <p className="text-xs text-muted-foreground">
-            So far {isWeek ? "this week" : `in ${format(now, "MMMM")}`} you've spent <span className="font-semibold text-foreground">{money(spent)} {CURRENCY}</span>.
-          </p>
-          <Button onClick={onSetupBudget} className="mt-2">Set up my {isWeek ? "weekly" : "monthly"} plan</Button>
-        </div>
-      </div>
-    );
-  }
-
-  const status: "on_track" | "high" | "over" =
-    remaining < 0 ? "over" : spentPct <= elapsedPct ? "on_track" : spentPct <= elapsedPct + 10 ? "high" : "over";
-
-  const headline =
-    remaining < 0
-      ? `You're ${money(Math.abs(remaining))} ${CURRENCY} over this ${periodWord}'s budget.`
-      : `You can spend about ${money(perDayLeft, 0)} ${CURRENCY} a day for the rest of ${periodName}.`;
-
-  const explanation =
-    status === "on_track"
-      ? `Nice — you've used ${spentPct.toFixed(0)}% of your budget and ${elapsedPct.toFixed(0)}% of the ${periodWord} has passed.`
-      : status === "high"
-        ? `You're spending a little faster than planned: ${spentPct.toFixed(0)}% of the budget used with ${elapsedPct.toFixed(0)}% of the ${periodWord} gone.`
-        : remaining < 0
-          ? "Try to keep the remaining days to essentials."
-          : `You're spending faster than planned: ${spentPct.toFixed(0)}% of the budget used with only ${elapsedPct.toFixed(0)}% of the ${periodWord} gone.`;
-
-  const categories = Object.keys(categoryBudgets)
-    .map((cat) => {
-      const limit = categoryBudgets[cat];
-      const used = spentByCategory[cat] ?? 0;
-      return { cat, limit, used, pct: limit > 0 ? (used / limit) * 100 : 0 };
-    })
-    .sort((a, b) => b.pct - a.pct);
-  const unbudgeted = Object.entries(spentByCategory).filter(([cat]) => !(cat in categoryBudgets));
-
-  return (
-    <div className="space-y-6">
-      {switcher}
-      {/* Hero */}
-      <div
-        className={cn(
-          "glass-card rounded-3xl border p-5 sm:p-7",
-          status === "on_track" && "border-emerald-500/25",
-          status === "high" && "border-amber-500/30",
-          status === "over" && "border-destructive/30"
-        )}
-      >
-        <span
-          className={cn(
-            "inline-block rounded-full px-2.5 py-0.5 text-[11px] font-semibold",
-            status === "on_track" && "bg-emerald-500/15 text-emerald-500",
-            status === "high" && "bg-amber-500/15 text-amber-500",
-            status === "over" && "bg-destructive/15 text-destructive"
-          )}
-        >
-          {status === "on_track" ? "On track" : status === "high" ? "A bit fast" : remaining < 0 ? "Over budget" : "Spending fast"}
-        </span>
-        <h2 className="mt-3 font-display text-xl sm:text-2xl font-semibold leading-snug text-foreground">{headline}</h2>
-        <p className="mt-1.5 text-sm text-muted-foreground">{explanation}</p>
-
-        {/* Progress with "today" marker */}
-        <div className="mt-6 space-y-2">
-          <div className="relative h-3 w-full overflow-hidden rounded-full bg-muted">
-            <div
-              className={cn(
-                "h-full rounded-full transition-all duration-500",
-                status === "on_track" && "bg-emerald-500",
-                status === "high" && "bg-amber-500",
-                status === "over" && "bg-destructive"
-              )}
-              style={{ width: `${Math.min(spentPct, 100)}%` }}
-            />
-            <div className="absolute inset-y-0 w-0.5 bg-foreground/70" style={{ left: `${elapsedPct}%` }} title="Today" />
-          </div>
-          <div className="flex justify-between text-[11px] text-muted-foreground">
-            <span>
-              Spent <strong className="text-foreground">{money(spent)}</strong> of {money(monthlyBudget)} {CURRENCY}
-            </span>
-            <span>{isWeek ? `${format(now, "EEEE")} · day ${currentDay} of 7` : `Day ${currentDay} of ${daysInMonth}`}</span>
-          </div>
-        </div>
-      </div>
-
-      {/* Key numbers */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
-        <Tile
-          label="Left to spend"
-          value={`${money(Math.max(remaining, 0))} ${CURRENCY}`}
-          hint={`${daysLeft} day${daysLeft === 1 ? "" : "s"} left, including today`}
-          tone={remaining < 0 ? "bad" : undefined}
-        />
-        <Tile
-          label="Your daily average"
-          value={`${money(dailyAverage)} ${CURRENCY}`}
-          hint={`Plan allows ${money(plannedPerDay)} ${CURRENCY} a day`}
-          tone={dailyAverage > plannedPerDay ? "warn" : "good"}
-        />
-        <Tile
-          label="If you keep this pace"
-          value={`${money(projected)} ${CURRENCY}`}
-          hint={projected <= monthlyBudget ? `${money(monthlyBudget - projected)} under budget by ${periodWord} end` : `${money(projected - monthlyBudget)} over budget by ${periodWord} end`}
-          tone={projected <= monthlyBudget ? "good" : "bad"}
-        />
-      </div>
-
-      {/* Per-category pacing */}
-      <div className="glass-card rounded-3xl p-5 sm:p-6 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-sm font-semibold text-foreground">By category this {periodWord}</h3>
-          <div className="flex items-center gap-3 text-xs text-muted-foreground">
-            <span>
-              {vsLast >= 0 ? `${money(vsLast)} more` : `${money(Math.abs(vsLast))} less`} than this point last {periodWord}
-            </span>
-            <button onClick={onSetupBudget} className="font-medium text-primary hover:underline">Edit plan</button>
-          </div>
-        </div>
-        <ul className="space-y-3">
-          {categories.map(({ cat, limit, used, pct }) => (
-            <li key={cat} className="space-y-1.5">
-              <div className="flex items-center justify-between gap-2 text-sm">
-                <span className="font-medium text-foreground">{cat}</span>
-                <span className="text-xs tabular-nums text-muted-foreground">
-                  {money(used, 0)} / {money(limit, 0)} {CURRENCY}
-                  {pct > 100 && <span className="ml-1.5 font-semibold text-destructive">over</span>}
-                </span>
-              </div>
-              <div className="relative h-2 w-full overflow-hidden rounded-full bg-muted">
-                <div
-                  className={cn("h-full rounded-full", pct > 100 ? "bg-destructive" : pct > elapsedPct + 10 ? "bg-amber-500" : "bg-primary")}
-                  style={{ width: `${Math.min(pct, 100)}%` }}
-                />
-                <div className="absolute inset-y-0 w-px bg-foreground/50" style={{ left: `${elapsedPct}%` }} />
-              </div>
-            </li>
-          ))}
-        </ul>
-        {unbudgeted.length > 0 && (
-          <p className="text-xs text-muted-foreground">
-            Spent without a budget: {unbudgeted.map(([c, v]) => `${c} ${money(v, 0)}`).join(" · ")} {CURRENCY}
-          </p>
-        )}
-        <p className="text-[11px] text-muted-foreground/70">The thin line on each bar marks today — staying left of it means you're on pace.</p>
-      </div>
-    </div>
-  );
-}
-
-function Tile({ label, value, hint, tone }: { label: string; value: string; hint?: string; tone?: "good" | "warn" | "bad" }) {
-  return (
-    <div className="glass-card rounded-2xl p-4 sm:p-5">
-      <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{label}</p>
-      <p className="mt-1 font-display text-xl sm:text-2xl font-semibold tabular-nums text-foreground">{value}</p>
-      {hint && (
-        <p
-          className={cn(
-            "mt-1 text-[11px]",
-            tone === "good" && "text-emerald-500",
-            tone === "warn" && "text-amber-500",
-            tone === "bad" && "text-destructive",
-            !tone && "text-muted-foreground"
-          )}
-        >
-          {hint}
-        </p>
-      )}
-    </div>
-  );
-}
-
-// ─── Tab 3: Spend analytics ──────────────────────────────────────────────────
-
-function AnalyticsTab({
-  now,
-  expenses,
-  monthStart,
-  lastMonthStart,
-  onDelete,
-}: {
+function InsightsTab(props: {
   now: Date;
   expenses: Expense[];
   monthStart: Date;
   lastMonthStart: Date;
+  weekStart: Date;
+  categoryBudgets: Record<string, number>;
+  weeklyBudgets: Record<string, number>;
+  onEditPlan: (period: PlanPeriod) => void;
   onDelete: (id: string) => void;
 }) {
-  const [period, setPeriod] = useState<PeriodType>("month");
+  const { now, expenses, monthStart, lastMonthStart, weekStart } = props;
+  const [period, setPeriod] = useState<InsightPeriod>("month");
   const [categoryFilter, setCategoryFilter] = useState<string | null>(null);
   const [query, setQuery] = useState("");
+  const { data: incomes = [] } = useIncomes();
+  const { data: debts = [] } = useDebts();
 
-  const inPeriod = useMemo(() => {
-    const weekStart = startOfWeek(now, { weekStartsOn: 1 });
-    const weekEnd = endOfWeek(now, { weekStartsOn: 1 });
-    return expenses
-      .filter((e) => {
-        const d = new Date(e.occurred_at);
-        if (period === "today") return isToday(d);
-        if (period === "week") return isWithinInterval(d, { start: weekStart, end: weekEnd });
-        if (period === "month") return isSameMonth(d, monthStart);
-        if (period === "last_month") return isSameMonth(d, lastMonthStart);
-        return true;
-      })
-      .sort((a, b) => new Date(b.occurred_at).getTime() - new Date(a.occurred_at).getTime());
-  }, [expenses, period, now, monthStart, lastMonthStart]);
+  // Date range for the chosen period (null start = all time)
+  const range = useMemo(() => {
+    if (period === "week") return { start: weekStart, end: endOfWeek(now, WEEK_OPTS) };
+    if (period === "month") return { start: monthStart, end: endOfDay(now) };
+    if (period === "last_month")
+      return { start: lastMonthStart, end: endOfDay(new Date(lastMonthStart.getFullYear(), lastMonthStart.getMonth() + 1, 0)) };
+    return { start: null as Date | null, end: endOfDay(now) };
+  }, [period, now, weekStart, monthStart, lastMonthStart]);
 
-  const total = inPeriod.reduce((s, e) => s + Number(e.amount), 0);
+  const within = (iso: string) => {
+    const d = new Date(iso);
+    return (!range.start || d >= range.start) && d <= range.end;
+  };
 
-  const byCategory = useMemo(() => {
-    const m = new Map<string, number>();
-    for (const e of inPeriod) m.set(e.category, (m.get(e.category) ?? 0) + Number(e.amount));
-    return [...m.entries()].sort((a, b) => b[1] - a[1]);
+  const inPeriod = useMemo(
+    () => expenses.filter((e) => within(e.occurred_at)).sort((a, b) => (a.occurred_at < b.occurred_at ? 1 : -1)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [expenses, range]
+  );
+  const spent = inPeriod.reduce((s, e) => s + Number(e.amount), 0);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const income = useMemo(() => incomes.filter((i) => within(i.received_at)).reduce((s, i) => s + Number(i.amount), 0), [incomes, range]);
+  const openDebts = debts.filter((d) => !d.settled);
+  const iOwe = openDebts.filter((d) => d.direction === "i_owe").reduce((s, d) => s + d.remaining, 0);
+  const owedToMe = openDebts.filter((d) => d.direction === "owed_to_me").reduce((s, d) => s + d.remaining, 0);
+
+  const spentByCat = useMemo(() => {
+    const m: Record<string, number> = {};
+    for (const e of inPeriod) m[e.category] = (m[e.category] ?? 0) + Number(e.amount);
+    return m;
   }, [inPeriod]);
 
+  // Budget only applies to the current week or month
+  const budgets = period === "week" ? props.weeklyBudgets : period === "month" ? props.categoryBudgets : null;
+  const budgetTotal = budgets ? Object.values(budgets).reduce((s, v) => s + v, 0) : 0;
+  const hasPlan = budgetTotal > 0;
+  const planPeriod: PlanPeriod = period === "week" ? "week" : "month";
+  const periodWord = period === "week" ? "week" : "month";
+
+  const daysInPeriod = period === "week" ? 7 : new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+  const currentDay = period === "week" ? differenceInCalendarDays(now, weekStart) + 1 : now.getDate();
+  const elapsedPct = (currentDay / daysInPeriod) * 100;
+
+  // Daily bars
   const days = useMemo(() => {
-    let range: Date[];
-    if (period === "today") range = [now];
-    else if (period === "week") range = eachDayOfInterval({ start: startOfWeek(now, { weekStartsOn: 1 }), end: endOfWeek(now, { weekStartsOn: 1 }) });
-    else if (period === "month") range = eachDayOfInterval({ start: monthStart, end: now });
-    else if (period === "last_month") range = eachDayOfInterval({ start: lastMonthStart, end: new Date(lastMonthStart.getFullYear(), lastMonthStart.getMonth() + 1, 0) });
-    else range = eachDayOfInterval({ start: subDays(now, 29), end: now });
-    return range.map((d) => {
+    const start = range.start ?? subDays(now, 29);
+    const end = period === "last_month" ? range.end : now;
+    return eachDayOfInterval({ start, end: period === "week" ? range.end : end }).map((d) => {
       const s = startOfDay(d);
       const e = endOfDay(d);
-      return { date: d, total: expenses.filter((x) => isWithinInterval(new Date(x.occurred_at), { start: s, end: e })).reduce((t, x) => t + Number(x.amount), 0) };
+      return {
+        date: d,
+        total: expenses.filter((x) => isWithinInterval(new Date(x.occurred_at), { start: s, end: e })).reduce((t, x) => t + Number(x.amount), 0),
+      };
     });
-  }, [expenses, period, now, monthStart, lastMonthStart]);
-
+  }, [expenses, range, period, now]);
   const maxDay = Math.max(1, ...days.map((d) => d.total));
-  const dayCount = period === "all" ? Math.max(1, new Set(inPeriod.map((e) => format(new Date(e.occurred_at), "yyyy-MM-dd"))).size) : days.filter((d) => d.date <= now).length || 1;
-  const avgPerDay = total / dayCount;
-  const biggest = inPeriod.reduce<Expense | null>((m, e) => (!m || Number(e.amount) > Number(m.amount) ? e : m), null);
+  const dayCount =
+    period === "all"
+      ? Math.max(1, new Set(inPeriod.map((e) => format(new Date(e.occurred_at), "yyyy-MM-dd"))).size)
+      : days.filter((d) => d.date <= now).length || 1;
+  const avgPerDay = spent / dayCount;
+
+  // Categories: budgeted ones first (even if nothing spent yet), then the rest
+  const categoryRows = useMemo(() => {
+    const names = new Set<string>([...Object.keys(spentByCat), ...(budgets ? Object.keys(budgets) : [])]);
+    return [...names]
+      .map((cat) => {
+        const used = spentByCat[cat] ?? 0;
+        const limit = budgets?.[cat] ?? 0;
+        return { cat, used, limit, pct: limit > 0 ? (used / limit) * 100 : spent > 0 ? (used / spent) * 100 : 0 };
+      })
+      .sort((a, b) => b.used - a.used || b.limit - a.limit);
+  }, [spentByCat, budgets, spent]);
 
   const history = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -1086,36 +852,65 @@ function AnalyticsTab({
 
   return (
     <div className="space-y-6">
-      {/* Period chips */}
+      {/* Period */}
       <div className="flex gap-1.5 overflow-x-auto scrollbar-none">
-        {(Object.keys(PERIOD_LABELS) as PeriodType[]).map((p) => (
+        {(Object.keys(INSIGHT_LABELS) as InsightPeriod[]).map((p) => (
           <button
             key={p}
-            onClick={() => { setPeriod(p); setCategoryFilter(null); }}
+            onClick={() => {
+              setPeriod(p);
+              setCategoryFilter(null);
+            }}
             className={cn(
               "shrink-0 rounded-full border px-3.5 py-1.5 text-xs font-medium transition",
               period === p ? "border-primary bg-primary text-primary-foreground" : "border-white/10 text-muted-foreground hover:text-foreground"
             )}
           >
-            {PERIOD_LABELS[p]}
+            {INSIGHT_LABELS[p]}
           </button>
         ))}
       </div>
 
-      {/* Summary */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <Tile label="Total spent" value={`${money(total)} ${CURRENCY}`} />
-        <Tile label="Per day" value={`${money(avgPerDay)} ${CURRENCY}`} hint="Average" />
-        <Tile label="Entries" value={String(inPeriod.length)} />
-        <Tile label="Biggest spend" value={biggest ? `${money(Number(biggest.amount), 0)} ${CURRENCY}` : "—"} hint={biggest ? biggest.note || biggest.category : undefined} />
+      {/* At a glance */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <MiniStat label="Income" value={income} tone="good" />
+        <MiniStat label="Spent" value={spent} />
+        <MiniStat label="You owe" value={iOwe} tone={iOwe > 0 ? "bad" : undefined} />
+        <MiniStat label="Owed to you" value={owedToMe} tone={owedToMe > 0 ? "good" : undefined} />
       </div>
+
+      {/* Budget */}
+      {budgets && (budgetTotal > 0 ? (
+        <BudgetCard
+          spent={spent}
+          budget={budgetTotal}
+          daysInPeriod={daysInPeriod}
+          currentDay={currentDay}
+          periodWord={periodWord}
+          periodName={period === "week" ? "the week" : format(now, "MMMM")}
+          onEditPlan={() => props.onEditPlan(planPeriod)}
+        />
+      ) : (
+        <div className="glass-card flex flex-col gap-3 rounded-3xl p-5 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <p className="text-sm font-semibold text-foreground">No {period === "week" ? "weekly" : "monthly"} budget yet</p>
+            <p className="text-xs text-muted-foreground">Set limits per category and you'll see how much you can safely spend each day.</p>
+          </div>
+          <Button size="sm" onClick={() => props.onEditPlan(planPeriod)}>Set a budget</Button>
+        </div>
+      ))}
 
       <div className="grid gap-6 lg:grid-cols-5">
         {/* Daily chart */}
         <div className="glass-card rounded-3xl p-5 sm:p-6 lg:col-span-3">
-          <h3 className="mb-4 text-sm font-semibold text-foreground">
-            Daily spending{period === "all" && <span className="font-normal text-muted-foreground"> · last 30 days</span>}
-          </h3>
+          <div className="mb-4 flex items-baseline justify-between gap-2">
+            <h3 className="text-sm font-semibold text-foreground">
+              Daily spending{period === "all" && <span className="font-normal text-muted-foreground"> · last 30 days</span>}
+            </h3>
+            <span className="text-xs text-muted-foreground">
+              avg <strong className="text-foreground">{money(avgPerDay, 0)}</strong> {CURRENCY}/day
+            </span>
+          </div>
           {days.every((d) => d.total === 0) ? (
             <p className="py-12 text-center text-xs text-muted-foreground">No spending in this period.</p>
           ) : (
@@ -1141,31 +936,44 @@ function AnalyticsTab({
           )}
         </div>
 
-        {/* Category breakdown */}
+        {/* Categories (with budget limits when there is a plan) */}
         <div className="glass-card rounded-3xl p-5 sm:p-6 lg:col-span-2">
-          <h3 className="mb-1 text-sm font-semibold text-foreground">Where it went</h3>
-          <p className="mb-4 text-[11px] text-muted-foreground">Tap a category to filter the history below.</p>
-          {byCategory.length === 0 ? (
+          <div className="mb-4 flex items-baseline justify-between gap-2">
+            <h3 className="text-sm font-semibold text-foreground">By category</h3>
+            {budgets && budgetTotal > 0 && (
+              <button onClick={() => props.onEditPlan(planPeriod)} className="text-xs font-medium text-primary hover:underline">
+                Edit plan
+              </button>
+            )}
+          </div>
+          {categoryRows.length === 0 ? (
             <p className="py-8 text-center text-xs text-muted-foreground">No spending in this period.</p>
           ) : (
-            <ul className="space-y-2">
-              {byCategory.map(([cat, val]) => {
-                const pct = total > 0 ? (val / total) * 100 : 0;
+            <ul className="space-y-1.5">
+              {categoryRows.map(({ cat, used, limit, pct }) => {
                 const active = categoryFilter === cat;
+                const over = limit > 0 && used > limit;
+                const fast = limit > 0 && !over && pct > elapsedPct + 10;
                 return (
                   <li key={cat}>
                     <button
                       onClick={() => setCategoryFilter(active ? null : cat)}
                       className={cn("w-full rounded-xl px-2 py-1.5 text-left transition", active ? "bg-primary/15" : "hover:bg-white/[0.04]")}
                     >
-                      <div className="flex items-center justify-between text-sm">
+                      <div className="flex items-center justify-between gap-2 text-sm">
                         <span className="font-medium text-foreground">{cat}</span>
                         <span className="text-xs tabular-nums text-muted-foreground">
-                          {money(val, 0)} · {pct.toFixed(0)}%
+                          {money(used, 0)}
+                          {limit > 0 ? ` / ${money(limit, 0)}` : hasPlan ? " · no limit" : ` · ${pct.toFixed(0)}%`}
+                          {over && <span className="ml-1.5 font-semibold text-destructive">over</span>}
                         </span>
                       </div>
-                      <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-muted">
-                        <div className="h-full rounded-full bg-primary/80" style={{ width: `${pct}%` }} />
+                      <div className="relative mt-1 h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                        <div
+                          className={cn("h-full rounded-full", over ? "bg-destructive" : fast ? "bg-amber-500" : hasPlan && limit === 0 ? "bg-muted-foreground/40" : "bg-primary/80")}
+                          style={{ width: `${Math.min(pct, 100)}%` }}
+                        />
+                        {limit > 0 && <div className="absolute inset-y-0 w-px bg-foreground/50" style={{ left: `${elapsedPct}%` }} />}
                       </div>
                     </button>
                   </li>
@@ -1173,25 +981,23 @@ function AnalyticsTab({
               })}
             </ul>
           )}
+          <p className="mt-3 text-[11px] text-muted-foreground/70">Tap a category to filter the history.</p>
         </div>
       </div>
 
-      {/* Recent history */}
-      <div className="glass-card rounded-3xl p-5 sm:p-6 space-y-4">
+      {/* History */}
+      <div className="glass-card space-y-4 rounded-3xl p-5 sm:p-6">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h3 className="text-sm font-semibold text-foreground">Recent history</h3>
+            <h3 className="text-sm font-semibold text-foreground">History</h3>
             <p className="text-[11px] text-muted-foreground">
-              {PERIOD_LABELS[period]}
-              {categoryFilter && ` · ${categoryFilter}`} · {expenses.length} entries saved in total
+              {INSIGHT_LABELS[period]}
+              {categoryFilter && ` · ${categoryFilter}`} · {inPeriod.length} {inPeriod.length === 1 ? "entry" : "entries"}
             </p>
           </div>
           <div className="flex items-center gap-2">
             {categoryFilter && (
-              <button
-                onClick={() => setCategoryFilter(null)}
-                className="flex items-center gap-1 rounded-full bg-primary/15 px-2.5 py-1 text-xs text-primary"
-              >
+              <button onClick={() => setCategoryFilter(null)} className="flex items-center gap-1 rounded-full bg-primary/15 px-2.5 py-1 text-xs text-primary">
                 {categoryFilter} <X className="h-3 w-3" />
               </button>
             )}
@@ -1201,7 +1007,7 @@ function AnalyticsTab({
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Search notes…"
-                className="h-8 w-full sm:w-48 border-white/10 bg-white/[0.03] pl-8 text-xs"
+                className="h-8 w-full border-white/10 bg-white/[0.03] pl-8 text-xs sm:w-48"
               />
             </div>
           </div>
@@ -1215,11 +1021,13 @@ function AnalyticsTab({
               <div key={g.key}>
                 <div className="flex items-center justify-between border-b border-white/5 pb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                   <span>{dayLabel(g.date)}</span>
-                  <span className="tabular-nums">{money(g.total)} {CURRENCY}</span>
+                  <span className="tabular-nums">
+                    {money(g.total)} {CURRENCY}
+                  </span>
                 </div>
                 <ul className="divide-y divide-white/5">
                   {g.items.map((e) => (
-                    <ExpenseRow key={e.id} e={e} showTime onDelete={() => onDelete(e.id)} />
+                    <ExpenseRow key={e.id} e={e} showTime onDelete={() => props.onDelete(e.id)} />
                   ))}
                 </ul>
               </div>
@@ -1231,7 +1039,94 @@ function AnalyticsTab({
   );
 }
 
-// ─── Tab 4: Planned purchases + category plan ────────────────────────────────
+function BudgetCard(props: {
+  spent: number;
+  budget: number;
+  daysInPeriod: number;
+  currentDay: number;
+  periodWord: string;
+  periodName: string;
+  onEditPlan: () => void;
+}) {
+  const { spent, budget, daysInPeriod, currentDay, periodWord, periodName } = props;
+  const remaining = budget - spent;
+  const daysLeft = daysInPeriod - currentDay + 1;
+  const elapsedPct = (currentDay / daysInPeriod) * 100;
+  const spentPct = (spent / budget) * 100;
+  const perDayLeft = daysLeft > 0 ? Math.max(remaining, 0) / daysLeft : 0;
+  const projected = (spent / currentDay) * daysInPeriod;
+
+  const status: "on_track" | "high" | "over" =
+    remaining < 0 ? "over" : spentPct <= elapsedPct ? "on_track" : spentPct <= elapsedPct + 10 ? "high" : "over";
+
+  const headline =
+    remaining < 0
+      ? `You're ${money(Math.abs(remaining), 0)} ${CURRENCY} over this ${periodWord}'s budget.`
+      : `You can spend about ${money(perDayLeft, 0)} ${CURRENCY} a day for the rest of ${periodName}.`;
+
+  return (
+    <div
+      className={cn(
+        "glass-card rounded-3xl border p-5 sm:p-6",
+        status === "on_track" && "border-emerald-500/25",
+        status === "high" && "border-amber-500/30",
+        status === "over" && "border-destructive/30"
+      )}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span
+          className={cn(
+            "inline-block rounded-full px-2.5 py-0.5 text-[11px] font-semibold",
+            status === "on_track" && "bg-emerald-500/15 text-emerald-500",
+            status === "high" && "bg-amber-500/15 text-amber-500",
+            status === "over" && "bg-destructive/15 text-destructive"
+          )}
+        >
+          {status === "on_track" ? "On track" : status === "high" ? "A bit fast" : remaining < 0 ? "Over budget" : "Spending fast"}
+        </span>
+        <span className="text-[11px] text-muted-foreground">
+          Day {currentDay} of {daysInPeriod}
+        </span>
+      </div>
+      <h2 className="mt-3 font-display text-lg font-semibold leading-snug text-foreground sm:text-xl">{headline}</h2>
+
+      <div className="mt-4">
+        <div className="relative h-2.5 w-full overflow-hidden rounded-full bg-muted">
+          <div
+            className={cn(
+              "h-full rounded-full transition-all duration-500",
+              status === "on_track" && "bg-emerald-500",
+              status === "high" && "bg-amber-500",
+              status === "over" && "bg-destructive"
+            )}
+            style={{ width: `${Math.min(spentPct, 100)}%` }}
+          />
+          <div className="absolute inset-y-0 w-0.5 bg-foreground/70" style={{ left: `${elapsedPct}%` }} title="Today" />
+        </div>
+        <p className="mt-2 text-[11px] text-muted-foreground">
+          Spent <strong className="text-foreground">{money(spent, 0)}</strong> of {money(budget, 0)} {CURRENCY}
+        </p>
+      </div>
+
+      <div className="mt-4 grid grid-cols-2 gap-3 border-t border-white/5 pt-4 text-xs">
+        <div>
+          <p className="text-muted-foreground">Left to spend</p>
+          <p className={cn("mt-0.5 font-semibold tabular-nums", remaining < 0 ? "text-destructive" : "text-foreground")}>
+            {money(Math.max(remaining, 0), 0)} {CURRENCY}
+          </p>
+        </div>
+        <div>
+          <p className="text-muted-foreground">At this pace</p>
+          <p className={cn("mt-0.5 font-semibold tabular-nums", projected <= budget ? "text-emerald-500" : "text-destructive")}>
+            {money(projected, 0)} {CURRENCY}
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ─── Tab 3: Plan (budgets + planned purchases) ────────────────────────────────
 
 function PlannedTab({
   categoryBudgets: monthlyBudgets,
