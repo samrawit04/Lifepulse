@@ -610,7 +610,7 @@ function LogTab({
             {dayExpenses.length === 0 && dayIncomes.length === 0 ? (
               <p className="py-8 text-center text-xs text-muted-foreground">Nothing logged for {selectedDateLabel.toLowerCase()} yet.</p>
             ) : (
-              <ul className="divide-y divide-white/5">
+              <ul className="mini-scroll -mr-2 max-h-[26rem] divide-y divide-white/5 overflow-y-auto overscroll-contain pr-2">
                 {dayIncomes.map((i) => (
                   <IncomeRow key={i.id} income={i} onEdit={() => setEditingIncome(i)} onDelete={() => setConfirmIncomeId(i.id)} />
                 ))}
