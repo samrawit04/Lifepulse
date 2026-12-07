@@ -217,7 +217,7 @@ export function ChatPanel({
           <img src="/logo.png" alt="LifePulse AI" className="h-8 w-8 shrink-0 rounded-xl border border-white/20 object-cover shadow-sm" />
           <div className="min-w-0 flex-1 leading-tight">
             <p className="truncate font-display text-sm font-bold text-white">{activeTitle ?? "LifePulse AI"}</p>
-            <p className="truncate text-[10px] text-green-100">{loading ? "Thinking…" : "Remembers your chats · knows your week"}</p>
+            <p className="truncate text-[10px] text-green-100">{loading ? (replyStarted ? "Writing…" : "Thinking…") : "Remembers your chats · knows your week"}</p>
           </div>
 
           <button onClick={() => onSend(WEEKLY_REVIEW_PROMPT)} title="Review my week" className={headerBtn} disabled={loading}>
