@@ -210,7 +210,15 @@ Remember: you know the user's life. Make them feel heard, understood and support
 
 // ─── Gemini call ─────────────────────────────────────────────────────────────
 
-const MODELS = ["gemini-flash-latest", "gemini-flash-lite-latest", "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"];
+/** Tried in order. Google retires old names (2.0 Flash is gone), so newer ones come first. */
+const MODELS = [
+  "gemini-3.8-flash",
+  "gemini-flash-latest",
+  "gemini-3.6-flash",
+  "gemini-3.5-flash-lite",
+  "gemini-3.1-flash-lite",
+  "gemini-2.5-flash",
+];
 
 /**
  * Ways to make a model answer without a long "thinking" pause. Models differ in
@@ -218,7 +226,8 @@ const MODELS = ["gemini-flash-latest", "gemini-flash-lite-latest", "gemini-2.5-f
  * so we try them in order and remember what worked for each model.
  */
 const THINKING_OPTIONS: (Record<string, unknown> | null)[] = [
-  { thinkingConfig: { thinkingBudget: 0 } },
+  { thinkingConfig: { thinkingLevel: "minimal" } }, // Gemini 3: fastest start
+  { thinkingConfig: { thinkingBudget: 0 } }, // Gemini 2.5
   { thinkingConfig: { thinkingLevel: "low" } },
   null, // no setting at all
 ];
@@ -229,6 +238,25 @@ const MAX_TURNS_SENT = 14;
 const FIRST_TOKEN_TIMEOUT_MS = 8000;
 
 class RetryNextModel extends Error {}
+/** The free-tier limit was hit: worth telling the user even if another model fails differently. */
+class QuotaReached extends RetryNextModel {}
+
+const QUOTA_MESSAGE =
+  "Gemini's free-tier limit was reached. Please wait a minute and try again, or use a fresh key from https://aistudio.google.com/app/apikey.";
+
+/** "Model not found", "no longer available", "not supported", "deprecated"… → try the next model. */
+function isModelUnavailable(status: number, msg: string) {
+  const m = msg.toLowerCase();
+  return (
+    status === 404 ||
+    m.includes("no longer available") ||
+    m.includes("not found") ||
+    m.includes("is not supported") ||
+    m.includes("deprecated") ||
+    m.includes("not available") ||
+    (status === 403 && m.includes("model"))
+  );
+}
 
 /**
  * Stream a reply from Gemini. `onText` receives the full text so far each time
@@ -247,6 +275,7 @@ export async function streamGemini(
 
   const contents = history.slice(-MAX_TURNS_SENT).map((msg) => ({ role: msg.role, parts: [{ text: msg.text }] }));
   let lastError: Error | null = null;
+  let quotaHit = false;
 
   for (const model of MODELS) {
     // Thinking makes answers start much later; turn it down for chat.
@@ -264,6 +293,7 @@ export async function streamGemini(
           continue;
         }
         if (err instanceof RetryNextModel) {
+          if (err instanceof QuotaReached) quotaHit = true;
           lastError = err;
           break;
         }
@@ -272,6 +302,7 @@ export async function streamGemini(
     }
   }
 
+  if (quotaHit) throw new Error(QUOTA_MESSAGE);
   throw lastError ?? new Error("Gemini request failed. Check VITE_GEMINI_API_KEY in your .env.");
 }
 
@@ -317,15 +348,13 @@ async function streamFromModel(
     if (!res.ok || !res.body) {
       const errData = await res.json().catch(() => ({}));
       const errMsg: string = errData?.error?.message || `HTTP ${res.status} ${res.statusText}`;
+      if (res.status === 429 || errMsg.includes("RESOURCE_EXHAUSTED") || errMsg.toLowerCase().includes("quota")) {
+        throw new QuotaReached(QUOTA_MESSAGE);
+      }
+      // Retired or renamed model: try the next one
+      if (isModelUnavailable(res.status, errMsg)) throw new RetryNextModel(errMsg);
       // A 400 with a thinking setting usually means this model doesn't accept that setting
       if (res.status === 400 && generationConfig) throw new ThinkingConfigRejected(errMsg);
-      if (res.status === 429 || errMsg.includes("RESOURCE_EXHAUSTED") || errMsg.includes("Quota")) {
-        throw new RetryNextModel(
-          "Gemini's free-tier limit was reached. Please wait a minute and try again, or use a fresh key from https://aistudio.google.com/app/apikey."
-        );
-      }
-      // 404 = this model name isn't available (retired or renamed): try the next one
-      if (res.status === 404) throw new RetryNextModel(errMsg);
       // 500/503 = Google's servers are busy or overloaded: try the next model instead of failing.
       if (res.status >= 500 || errMsg.toLowerCase().includes("overloaded") || errMsg.includes("UNAVAILABLE")) {
         throw new RetryNextModel("Gemini is busy right now (Google's servers are overloaded). Please try again in a moment.");

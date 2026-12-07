@@ -39,15 +39,22 @@ export function AiChat() {
   const startTyping = (user: string) => {
     targetRef.current = "";
     typedRef.current = 0;
+    let frame = 0;
     const tick = () => {
       const target = targetRef.current;
-      if (typedRef.current < target.length) {
-        const backlog = target.length - typedRef.current;
-        // Writing pace (about 120–480 letters a second), a little faster when far behind
-        const step = Math.min(8, Math.max(2, Math.ceil(backlog / 120)));
-        typedRef.current = Math.min(target.length, typedRef.current + step);
-        setLiveTurn({ user, reply: target.slice(0, typedRef.current) });
-      } else if (typingDone.current) {
+      frame++;
+      // Word by word, about 30 words a second (a little faster when far behind)
+      if (frame % 2 === 0 && typedRef.current < target.length) {
+        const backlogWords = (target.length - typedRef.current) / 6;
+        const words = Math.min(4, Math.max(1, Math.ceil(backlogWords / 60)));
+        let n = typedRef.current;
+        for (let w = 0; w < words && n < target.length; w++) {
+          while (n < target.length && /\s/.test(target[n])) n++; // spaces / new lines
+          while (n < target.length && !/\s/.test(target[n])) n++; // the word
+        }
+        typedRef.current = n;
+        setLiveTurn({ user, reply: target.slice(0, n) });
+      } else if (typedRef.current >= target.length && typingDone.current) {
         typingDone.current();
         typingDone.current = null;
       }
