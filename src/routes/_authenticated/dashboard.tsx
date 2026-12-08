@@ -9,9 +9,11 @@ import {
   ArrowUpRight,
   Flame,
   Wallet,
+  Check,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { useItems } from "@/hooks/use-lifeos";
+import { useItems, useUpdateItem } from "@/hooks/use-lifeos";
+import { DailyQuestion } from "@/components/daily-question";
 import { useCategoryBudgets, useExpenses } from "@/hooks/use-expenses";
 import { useDebts, useIncomes } from "@/hooks/use-money";
 import { deriveDefaultName, useUserProfile } from "@/hooks/use-user-profile";
@@ -30,6 +32,7 @@ function Dashboard() {
   const { data: debts = [] } = useDebts();
   const { data: budgets = {} } = useCategoryBudgets();
   const { data: profile } = useUserProfile();
+  const updateItem = useUpdateItem();
   const now = useNow(60_000);
   const firstName = (profile?.display_name?.trim() || deriveDefaultName(profile?.email)).split(" ")[0];
   const active = items.filter((i) => !i.archived);
@@ -99,68 +102,113 @@ function Dashboard() {
         )}
       </header>
 
+      {profile && <DailyQuestion name={firstName} />}
+
       {/* Today focus + progress */}
       <div className="grid gap-4 lg:grid-cols-3 lg:gap-6">
-        <section className="glass-card rounded-2xl border border-white/5 p-5 sm:p-6 lg:col-span-2">
-          <div className="mb-4 flex items-center justify-between gap-2">
-            <h2 className="flex items-center gap-2 font-display text-base font-semibold text-foreground">
-              Today's focus
-            </h2>
+        <section className="glass-card rounded-2xl border border-border p-5 sm:p-6 lg:col-span-2">
+          <div className="mb-5 flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <h2 className="font-display text-base font-semibold text-foreground">Today's focus</h2>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                {activeTasks.length === 0 && agenda.length === 0
+                  ? "A clear day. Add a task or an event to plan it."
+                  : `${activeTasks.length} ${activeTasks.length === 1 ? "task" : "tasks"} to do · ${agenda.length} ${agenda.length === 1 ? "thing" : "things"} on your schedule`}
+              </p>
+            </div>
             {nextUp && (
-              <span className="truncate rounded-full bg-primary/10 px-3 py-1 text-xs font-medium text-primary">
-                Next: {nextUp.item.title || "Untitled"} {formatDistanceToNowStrict(nextUp.at, { addSuffix: true })}
+              <span className="max-w-full truncate rounded-full bg-primary/10 px-3 py-1 text-xs font-medium text-primary">
+                Next: {nextUp.item.title || "Untitled"} · {format(nextUp.at, "p")}
               </span>
             )}
           </div>
-          <div className="grid gap-5 md:grid-cols-2">
+          <div className="grid gap-6 md:grid-cols-2">
+            {/* Tasks */}
             <div>
               <div className="mb-2 flex items-center justify-between">
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Active tasks</p>
-                <Link to="/tasks" className="text-[11px] text-muted-foreground hover:text-foreground">All tasks</Link>
+                <p className="text-xs font-semibold text-foreground">
+                  To do <span className="ml-1 rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">{activeTasks.length}</span>
+                </p>
+                <Link to="/tasks" className="text-xs text-muted-foreground hover:text-foreground">All tasks</Link>
               </div>
               {activeTasks.length === 0 ? (
-                <Empty text="Nothing active. Pick a task to start." to="/tasks" actionText="Open tasks" />
+                <Empty text="Nothing to do right now." to="/tasks" actionText="Add a task" />
               ) : (
-                <ul className="space-y-1.5">
-                  {activeTasks.slice(0, 6).map((t) => (
-                    <li key={t.id}>
-                      <Link to="/tasks" className="group flex items-center gap-2.5 rounded-xl border border-white/5 bg-white/[0.03] px-3 py-2.5 transition hover:border-white/20 hover:bg-white/[0.06]">
-                        <span className={cn("h-2 w-2 shrink-0 rounded-full", prioClass(t.priority))} />
-                        <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground group-hover:text-primary">{t.title || "Untitled task"}</span>
-                        {t.due_date && isBefore(startOfDay(new Date(t.due_date)), today) ? (
-                          <span className="shrink-0 rounded-md bg-destructive/15 px-1.5 py-0.5 text-[10px] font-semibold text-destructive">Overdue</span>
-                        ) : t.start_at ? (
-                          <span className="shrink-0 text-[11px] text-muted-foreground">{format(new Date(t.start_at), "p")}</span>
-                        ) : null}
-                      </Link>
-                    </li>
-                  ))}
-                  {activeTasks.length > 6 && <li className="px-1 text-[11px] text-muted-foreground">+{activeTasks.length - 6} more</li>}
-                </ul>
-              )}
-            </div>
-            <div>
-              <div className="mb-2 flex items-center justify-between">
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Agenda</p>
-                <Link to="/calendar" className="text-[11px] text-muted-foreground hover:text-foreground">Calendar</Link>
-              </div>
-              {agenda.length === 0 ? (
-                <Empty text="Nothing scheduled today." to="/calendar" actionText="Open calendar" />
-              ) : (
-                <ol className="relative space-y-3 border-l border-border pl-4">
-                  {agenda.map(({ item, at }) => {
-                    const past = at.getTime() < now.getTime() && item !== nextUp?.item;
+                <ul className="space-y-2">
+                  {activeTasks.slice(0, 6).map((t) => {
+                    const overdue = !!t.due_date && isBefore(startOfDay(new Date(t.due_date)), today);
+                    const meta = overdue
+                      ? `Overdue · was due ${format(new Date(t.due_date!), "MMM d")}`
+                      : t.start_at
+                        ? `Today · ${format(new Date(t.start_at), "p")}`
+                        : t.due_date
+                          ? `Due ${isToday(new Date(t.due_date)) ? "today" : format(new Date(t.due_date), "MMM d")}`
+                          : null;
                     return (
-                      <li key={item.id} className={cn("relative", past && "opacity-50")}>
-                        <span
-                          className={cn("absolute -left-[21px] top-1.5 h-2.5 w-2.5 rounded-full border-2 border-background", item === nextUp?.item ? "bg-primary ring-4 ring-primary/20" : "bg-muted-foreground/40")}
-                        />
-                        <p className="text-[11px] font-medium text-muted-foreground">{format(at, "p")}</p>
-                        <p className="truncate text-sm font-medium text-foreground">{item.title || "Untitled"}</p>
+                      <li key={t.id} className="group flex items-center gap-3 rounded-xl border border-border bg-background/50 px-3 py-2.5 transition hover:border-primary/40">
+                        <button
+                          onClick={() => {
+                            updateItem.mutate({ id: t.id, patch: { completed: true } });
+                          }}
+                          className="grid h-5 w-5 shrink-0 place-items-center rounded-md border-2 border-muted-foreground/40 text-transparent transition hover:border-primary hover:text-primary"
+                          aria-label={`Mark "${t.title || "task"}" as done`}
+                          title="Mark as done"
+                        >
+                          <Check className="h-3 w-3" />
+                        </button>
+                        <Link to="/tasks" className="min-w-0 flex-1">
+                          <p className="truncate text-sm font-medium text-foreground group-hover:text-primary">{t.title || "Untitled task"}</p>
+                          {meta && <p className={cn("text-[11px]", overdue ? "font-medium text-destructive" : "text-muted-foreground")}>{meta}</p>}
+                        </Link>
+                        {t.priority && (
+                          <span className={cn("shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-semibold capitalize", prioBadge(t.priority))}>{t.priority}</span>
+                        )}
                       </li>
                     );
                   })}
-                </ol>
+                  {activeTasks.length > 6 && (
+                    <li>
+                      <Link to="/tasks" className="px-1 text-xs text-muted-foreground hover:text-foreground">
+                        +{activeTasks.length - 6} more
+                      </Link>
+                    </li>
+                  )}
+                </ul>
+              )}
+            </div>
+
+            {/* Schedule */}
+            <div>
+              <div className="mb-2 flex items-center justify-between">
+                <p className="text-xs font-semibold text-foreground">
+                  Schedule <span className="ml-1 rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">{agenda.length}</span>
+                </p>
+                <Link to="/calendar" className="text-xs text-muted-foreground hover:text-foreground">Calendar</Link>
+              </div>
+              {agenda.length === 0 ? (
+                <Empty text="Nothing scheduled today." to="/calendar" actionText="Add an event" />
+              ) : (
+                <ul className="space-y-2">
+                  {agenda.map(({ item, at }) => {
+                    const isNext = item === nextUp?.item;
+                    const past = at.getTime() < now.getTime() && !isNext;
+                    return (
+                      <li
+                        key={item.id}
+                        className={cn(
+                          "flex items-center gap-3 rounded-xl border px-3 py-2.5",
+                          isNext ? "border-primary/40 bg-primary/[0.07]" : "border-border bg-background/50",
+                          past && "opacity-55"
+                        )}
+                      >
+                        <span className={cn("w-16 shrink-0 text-xs font-semibold tabular-nums", isNext ? "text-primary" : "text-muted-foreground")}>{format(at, "p")}</span>
+                        <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">{item.title || "Untitled"}</span>
+                        {isNext && <span className="shrink-0 text-[10px] font-semibold uppercase tracking-wide text-primary">{formatDistanceToNowStrict(at, { addSuffix: true })}</span>}
+                        {past && <span className="shrink-0 text-[10px] text-muted-foreground">Done</span>}
+                      </li>
+                    );
+                  })}
+                </ul>
               )}
             </div>
           </div>
@@ -352,12 +400,10 @@ function relDate(iso: string) {
   return format(d, "EEE, MMM d");
 }
 
-function prioClass(p: string | null) {
-  return p === "high"
-    ? "bg-destructive"
-    : p === "medium"
-    ? "bg-sunbeam"
-    : "bg-primary/60";
+function prioBadge(p: string | null) {
+  if (p === "high") return "bg-destructive/15 text-destructive";
+  if (p === "medium") return "bg-amber-500/15 text-amber-600 dark:text-amber-400";
+  return "bg-muted text-muted-foreground";
 }
 
 function extractSnippet(content: string | null): string {
@@ -403,7 +449,7 @@ function Empty({ text, to, actionText = "Open page" }: { text: string; to: strin
   return (
     <Link
       to={to}
-      className="group block rounded-xl border border-dashed border-white/10 bg-white/[0.02] px-4 py-8 text-center text-sm text-muted-foreground transition-all duration-200 hover:border-white/25 hover:bg-white/[0.05] hover:text-foreground cursor-pointer"
+      className="group block rounded-xl border border-dashed border-border bg-background/30 px-4 py-7 text-center text-sm text-muted-foreground transition-all duration-200 hover:border-primary/40 hover:text-foreground cursor-pointer"
     >
       <p>{text}</p>
       <span className="mt-2 inline-flex items-center gap-1 text-xs text-primary/80 opacity-75 group-hover:opacity-100 group-hover:underline">

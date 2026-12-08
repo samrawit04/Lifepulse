@@ -22,6 +22,7 @@ import { Route as AuthenticatedExpensesRouteImport } from './routes/_authenticat
 import { Route as AuthenticatedMusicRouteImport } from './routes/_authenticated/music'
 import { Route as AuthenticatedNotebooksRouteImport } from './routes/_authenticated/notebooks'
 import { Route as AuthenticatedPinterestRouteImport } from './routes/_authenticated/pinterest'
+import { Route as AuthenticatedReflectionsRouteImport } from './routes/_authenticated/reflections'
 import { Route as AuthenticatedStickyRouteImport } from './routes/_authenticated/sticky'
 import { Route as AuthenticatedTasksRouteImport } from './routes/_authenticated/tasks'
 import { Route as AuthCallbackRouteImport } from './routes/auth.callback'
@@ -90,6 +91,12 @@ const AuthenticatedPinterestRoute = AuthenticatedPinterestRouteImport.update({
   path: '/pinterest',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedReflectionsRoute =
+  AuthenticatedReflectionsRouteImport.update({
+    id: '/reflections',
+    path: '/reflections',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedStickyRoute = AuthenticatedStickyRouteImport.update({
   id: '/sticky',
   path: '/sticky',
@@ -119,6 +126,7 @@ export interface FileRoutesByFullPath {
   '/music': typeof AuthenticatedMusicRoute
   '/notebooks': typeof AuthenticatedNotebooksRoute
   '/pinterest': typeof AuthenticatedPinterestRoute
+  '/reflections': typeof AuthenticatedReflectionsRoute
   '/sticky': typeof AuthenticatedStickyRoute
   '/tasks': typeof AuthenticatedTasksRoute
   '/auth/callback': typeof AuthCallbackRoute
@@ -136,6 +144,7 @@ export interface FileRoutesByTo {
   '/music': typeof AuthenticatedMusicRoute
   '/notebooks': typeof AuthenticatedNotebooksRoute
   '/pinterest': typeof AuthenticatedPinterestRoute
+  '/reflections': typeof AuthenticatedReflectionsRoute
   '/sticky': typeof AuthenticatedStickyRoute
   '/tasks': typeof AuthenticatedTasksRoute
   '/auth/callback': typeof AuthCallbackRoute
@@ -155,6 +164,7 @@ export interface FileRoutesById {
   '/_authenticated/music': typeof AuthenticatedMusicRoute
   '/_authenticated/notebooks': typeof AuthenticatedNotebooksRoute
   '/_authenticated/pinterest': typeof AuthenticatedPinterestRoute
+  '/_authenticated/reflections': typeof AuthenticatedReflectionsRoute
   '/_authenticated/sticky': typeof AuthenticatedStickyRoute
   '/_authenticated/tasks': typeof AuthenticatedTasksRoute
   '/auth/callback': typeof AuthCallbackRoute
@@ -174,6 +184,7 @@ export interface FileRouteTypes {
     | '/music'
     | '/notebooks'
     | '/pinterest'
+    | '/reflections'
     | '/sticky'
     | '/tasks'
     | '/auth/callback'
@@ -191,6 +202,7 @@ export interface FileRouteTypes {
     | '/music'
     | '/notebooks'
     | '/pinterest'
+    | '/reflections'
     | '/sticky'
     | '/tasks'
     | '/auth/callback'
@@ -209,6 +221,7 @@ export interface FileRouteTypes {
     | '/_authenticated/music'
     | '/_authenticated/notebooks'
     | '/_authenticated/pinterest'
+    | '/_authenticated/reflections'
     | '/_authenticated/sticky'
     | '/_authenticated/tasks'
     | '/auth/callback'
@@ -314,6 +327,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedPinterestRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/reflections': {
+      id: '/_authenticated/reflections'
+      path: '/reflections'
+      fullPath: '/reflections'
+      preLoaderRoute: typeof AuthenticatedReflectionsRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/sticky': {
       id: '/_authenticated/sticky'
       path: '/sticky'
@@ -348,6 +368,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedMusicRoute: typeof AuthenticatedMusicRoute
   AuthenticatedNotebooksRoute: typeof AuthenticatedNotebooksRoute
   AuthenticatedPinterestRoute: typeof AuthenticatedPinterestRoute
+  AuthenticatedReflectionsRoute: typeof AuthenticatedReflectionsRoute
   AuthenticatedStickyRoute: typeof AuthenticatedStickyRoute
   AuthenticatedTasksRoute: typeof AuthenticatedTasksRoute
 }
@@ -362,6 +383,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedMusicRoute: AuthenticatedMusicRoute,
   AuthenticatedNotebooksRoute: AuthenticatedNotebooksRoute,
   AuthenticatedPinterestRoute: AuthenticatedPinterestRoute,
+  AuthenticatedReflectionsRoute: AuthenticatedReflectionsRoute,
   AuthenticatedStickyRoute: AuthenticatedStickyRoute,
   AuthenticatedTasksRoute: AuthenticatedTasksRoute,
 }
