@@ -14,6 +14,8 @@ import {
 import { useEffect, useMemo, useState } from "react";
 import { useItems, useUpdateItem } from "@/hooks/use-lifeos";
 import { DailyQuestion } from "@/components/daily-question";
+import { DailySlogan } from "@/components/daily-slogan";
+import { LifeRules } from "@/components/life-rules";
 import { useCategoryBudgets, useExpenses } from "@/hooks/use-expenses";
 import { useDebts, useIncomes } from "@/hooks/use-money";
 import { deriveDefaultName, useUserProfile } from "@/hooks/use-user-profile";
@@ -94,6 +96,7 @@ function Dashboard() {
               </>
             ) : null}
           </h1>
+          <DailySlogan />
         </div>
         {streak > 0 && (
           <div className="flex items-center gap-2 rounded-full border border-amber-400/30 bg-amber-400/10 px-3.5 py-1.5 text-sm font-semibold text-amber-600 dark:text-amber-300">
@@ -102,7 +105,10 @@ function Dashboard() {
         )}
       </header>
 
-      {profile && <DailyQuestion name={firstName} />}
+      {/* Question of the day: pops up once a day, then gets out of the way */}
+      {profile && <DailyQuestion name={firstName} popup />}
+
+      <LifeRules />
 
       {/* Today focus + progress */}
       <div className="grid gap-4 lg:grid-cols-3 lg:gap-6">

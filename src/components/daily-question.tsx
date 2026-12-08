@@ -1,9 +1,11 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { format, parseISO } from "date-fns";
 import { Link } from "@tanstack/react-router";
 import { ArrowRight, Camera, Check, Loader2, Mic, RefreshCw, Square, X } from "lucide-react";
 import { SelfieCamera, squareJpeg, useVoiceAnswer } from "@/components/reflection-media";
 import { uploadToCloudinary } from "@/lib/cloudinary";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { useUserSetting } from "@/hooks/use-user-setting";
 import { Button } from "@/components/ui/button";
@@ -79,13 +81,37 @@ const NO_STATE: TodayState = { date: "", offset: 0, dismissed: false };
 const dayNumber = (d: Date) => Math.floor(new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() / 86_400_000);
 
 /** A friendly question each day, with every answer kept so you can look back. */
-export function DailyQuestion({ name, hideAnswersLink = false }: { name: string; hideAnswersLink?: boolean }) {
+export function DailyQuestion({
+  name,
+  hideAnswersLink = false,
+  popup = false,
+}: {
+  name: string;
+  hideAnswersLink?: boolean;
+  /** Show as a pop-up once a day (dashboard) instead of a card in the page */
+  popup?: boolean;
+}) {
   const { value: reflections, save: saveReflections, isLoading } = useUserSetting<Reflection[]>("reflections", NO_REFLECTIONS);
   const { value: stateRaw, save: saveState } = useUserSetting<TodayState>("reflection-today", NO_STATE);
   const [answer, setAnswer] = useState("");
   const [selfie, setSelfie] = useState<{ blob: Blob; url: string } | null>(null);
   const [cameraOpen, setCameraOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [popupReady, setPopupReady] = useState(false);
+  const [thanks, setThanks] = useState(false);
+
+  // Let the page settle for a moment, then the card appears
+  useEffect(() => {
+    if (!popup) return;
+    const t = window.setTimeout(() => setPopupReady(true), 700);
+    return () => window.clearTimeout(t);
+  }, [popup]);
+  // After saving, say thank you briefly, then the pop-up goes away
+  useEffect(() => {
+    if (!thanks) return;
+    const t = window.setTimeout(() => setThanks(false), 1800);
+    return () => window.clearTimeout(t);
+  }, [thanks]);
   // Text typed before speaking; the transcript is added after it
   const baseText = useRef("");
   const voice = useVoiceAnswer((finalText, interim) => {
@@ -143,7 +169,8 @@ export function DailyQuestion({ name, hideAnswersLink = false }: { name: string;
       voice.clear();
       if (selfie) URL.revokeObjectURL(selfie.url);
       setSelfie(null);
-      toast.success("Saved to your reflections");
+      if (popup) setThanks(true);
+      else toast.success("Saved to your reflections");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Couldn't save your answer");
     } finally {
@@ -157,6 +184,26 @@ export function DailyQuestion({ name, hideAnswersLink = false }: { name: string;
   };
 
   const dismiss = () => saveState({ ...state, dismissed: true });
+
+  if (popup && thanks) {
+    return (
+      <Dialog open onOpenChange={() => setThanks(false)}>
+        <DialogContent className="dq-pop w-[calc(100vw-2rem)] max-w-sm overflow-hidden rounded-3xl border-0 bg-card p-0 text-center shadow-2xl [&>button]:hidden">
+          <div className="relative px-6 py-10">
+            <div aria-hidden className="dq-orb pointer-events-none absolute -right-10 -top-12 h-40 w-40 rounded-full bg-primary/30 blur-3xl" />
+            <div aria-hidden className="dq-orb dq-orb-2 pointer-events-none absolute -bottom-14 -left-6 h-36 w-36 rounded-full bg-amber-400/25 blur-3xl" />
+            <div className="dq-check relative mx-auto grid h-16 w-16 place-items-center rounded-full bg-primary text-primary-foreground shadow-lg">
+              <Check className="h-8 w-8" />
+            </div>
+            <DialogTitle className="relative mt-5 font-display text-xl font-semibold text-foreground">Saved, {name}!</DialogTitle>
+            <DialogDescription className="relative mt-1 text-sm text-muted-foreground">It's in your Reflections album.</DialogDescription>
+          </div>
+        </DialogContent>
+        <style>{STYLES}</style>
+      </Dialog>
+    );
+  }
+  if (popup && (answeredToday || state.dismissed)) return null;
 
   // Answered or skipped today: a slim line so the answers are always one tap away
   if (answeredToday || state.dismissed) {
@@ -190,9 +237,9 @@ export function DailyQuestion({ name, hideAnswersLink = false }: { name: string;
     );
   }
 
-  return (
+  const body = (
     <>
-      <section className="dq-card relative mb-6 overflow-hidden rounded-3xl p-[1.5px] sm:mb-8">
+      <section className={cn("dq-card relative overflow-hidden rounded-3xl p-[1.5px]", !popup && "mb-6 sm:mb-8")}>
         <div className="relative rounded-[calc(1.5rem-1.5px)] bg-card px-5 py-6 sm:px-8 sm:py-7">
           <div aria-hidden className="dq-orb pointer-events-none absolute -right-16 -top-20 h-56 w-56 rounded-full bg-primary/25 blur-3xl" />
           <div aria-hidden className="dq-orb dq-orb-2 pointer-events-none absolute -bottom-24 left-10 h-48 w-48 rounded-full bg-amber-400/20 blur-3xl" />
@@ -311,8 +358,27 @@ export function DailyQuestion({ name, hideAnswersLink = false }: { name: string;
           setSelfie({ blob, url: URL.createObjectURL(blob) });
         }}
       />
-      <style>{`
-        .dq-card { background: linear-gradient(120deg, var(--primary), oklch(0.8 0.14 85), var(--primary)); background-size: 200% 200%; animation: dq-border 8s ease infinite, dq-in .7s cubic-bezier(.2,.8,.2,1) both; }
+      <style>{STYLES}</style>
+    </>
+  );
+
+  if (popup) {
+    return (
+      <Dialog open={popupReady} onOpenChange={(o) => !o && !voice.recording && !saving && dismiss()}>
+        <DialogContent className="dq-pop w-[calc(100vw-1.5rem)] max-w-2xl border-0 bg-transparent p-0 shadow-none [&>button]:hidden">
+          <DialogTitle className="sr-only">Question of the day</DialogTitle>
+          <DialogDescription className="sr-only">{question.text}</DialogDescription>
+          <div aria-hidden className="pointer-events-none absolute -inset-10 -z-10 rounded-[3rem] bg-primary/20 blur-3xl" />
+          {body}
+        </DialogContent>
+      </Dialog>
+    );
+  }
+  return body;
+}
+
+const STYLES = `
+  .dq-card { background: linear-gradient(120deg, var(--primary), oklch(0.8 0.14 85), var(--primary)); background-size: 200% 200%; animation: dq-border 8s ease infinite, dq-in .7s cubic-bezier(.2,.8,.2,1) both; }
         @keyframes dq-border { 0%,100% { background-position: 0% 50%; } 50% { background-position: 100% 50%; } }
         @keyframes dq-in { from { opacity: 0; transform: perspective(900px) rotateX(14deg) translateY(16px) scale(.98); } to { opacity: 1; transform: none; } }
         .dq-question { animation: dq-q .5s ease both; }
@@ -321,7 +387,9 @@ export function DailyQuestion({ name, hideAnswersLink = false }: { name: string;
         .dq-orb-2 { animation-delay: -4s; }
         @keyframes dq-float { 0%,100% { transform: translate(0,0); } 50% { transform: translate(-18px, 12px); } }
         @media (prefers-reduced-motion: reduce) { .dq-card, .dq-question, .dq-orb { animation: none !important; } }
-      `}</style>
-    </>
-  );
-}
+  .dq-pop { animation: dq-pop .8s cubic-bezier(.2,.9,.25,1.15) both; }
+  @keyframes dq-pop { 0% { opacity: 0; transform: perspective(1000px) rotateX(22deg) translateY(40px) scale(.9); } 100% { opacity: 1; transform: none; } }
+  .dq-check { animation: dq-check .6s cubic-bezier(.2,.9,.3,1.4) both; }
+  @keyframes dq-check { from { transform: scale(.3); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) { .dq-pop, .dq-check { animation: none !important; } }
+`;
