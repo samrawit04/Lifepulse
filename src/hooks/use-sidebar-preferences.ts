@@ -9,6 +9,7 @@ import {
   Wallet,
   Clapperboard,
   BookOpen,
+  Images,
 } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "@/integrations/api/client";
@@ -71,6 +72,12 @@ export const ALL_SIDEBAR_ITEMS: SidebarConfigItem[] = [
     label: "Books",
     description: "Free books, a built-in reader & reading lists",
     icon: BookOpen,
+  },
+  {
+    to: "/reflections",
+    label: "Reflections",
+    description: "Your answers to the daily question, as a photo album",
+    icon: Images,
   },
 ];
 
