@@ -13,7 +13,6 @@ import {
   ChevronDown,
   Clapperboard,
   LayoutDashboard,
-  Lock,
   Menu,
   NotebookText,
   Search,
@@ -91,9 +90,15 @@ function PrimaryCta({ children, className }: { children: ReactNode; className?: 
   );
 }
 
-const FEATURES_MARQUEE = [
-  "Sticky notes", "Rich notebooks", "Kanban tasks", "Calendar", "Budget & income", "Debt tracking",
-  "AI weekly review", "Smart reminders", "Watch & learn", "Free books", "Voice notes", "Works on your phone",
+const MODULES: { icon: typeof Bot; title: string; text: string }[] = [
+  { icon: NotebookText, title: "Notebooks", text: "Rich pages with tables, checklists, photos and voice notes." },
+  { icon: StickyNote, title: "Sticky notes", text: "A board for quick thoughts you can drag, color and pin." },
+  { icon: CheckCircle2, title: "Tasks & goals", text: "A task board plus daily, weekly, monthly and yearly goals." },
+  { icon: CalendarDays, title: "Calendar", text: "Events and time blocks, with reminders before they start." },
+  { icon: Wallet, title: "Expenses", text: "Log spending and income, set budgets, track who owes whom." },
+  { icon: Bot, title: "AI assistant", text: "Ask about your week. It knows your tasks, notes and budget." },
+  { icon: Clapperboard, title: "Watch", text: "Podcasts, talks and documentaries on topics you choose." },
+  { icon: BookOpen, title: "Books", text: "Free classics in a built-in reader, with shelves to save more." },
 ];
 
 // ─── Page ────────────────────────────────────────────────────────────────────
@@ -220,16 +225,26 @@ function Landing() {
           </Reveal>
         </section>
 
-        {/* ── Marquee ── */}
-        <section aria-label="Everything included" className="relative border-y border-border/60 bg-muted/20 py-5">
-          <div className="lp-marquee-mask overflow-hidden">
-            <div className="lp-marquee flex w-max gap-10">
-              {[...FEATURES_MARQUEE, ...FEATURES_MARQUEE].map((f, i) => (
-                <span key={i} className="flex items-center gap-2 whitespace-nowrap text-sm font-medium text-muted-foreground">
-                  <span className="h-1.5 w-1.5 rounded-full bg-primary" /> {f}
-                </span>
-              ))}
-            </div>
+        {/* ── What's inside ── */}
+        <section aria-label="What's inside" className="mx-auto max-w-6xl px-5 pb-24 sm:px-6">
+          <Reveal className="mx-auto max-w-2xl text-center">
+            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary">What's inside</p>
+            <h2 className="mt-3 font-display text-3xl font-semibold tracking-tight sm:text-4xl">Eight tools, one place</h2>
+          </Reveal>
+          <div className="mt-10 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {MODULES.map(({ icon: Icon, title, text }, i) => (
+              <Reveal key={title} delay={(i % 4) * 70}>
+                <div className="flex h-full gap-3.5 rounded-2xl border border-border bg-card/40 p-4 transition hover:border-primary/40 hover:bg-card/70">
+                  <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-primary/12 text-primary">
+                    <Icon className="h-5 w-5" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="font-display text-sm font-semibold text-foreground">{title}</p>
+                    <p className="mt-0.5 text-[13px] leading-snug text-muted-foreground">{text}</p>
+                  </div>
+                </div>
+              </Reveal>
+            ))}
           </div>
         </section>
 
@@ -278,7 +293,7 @@ function Landing() {
         <section id="features" className="mx-auto max-w-6xl scroll-mt-20 px-5 pb-24 sm:px-6">
           <Reveal className="mx-auto max-w-3xl text-center">
             <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary">Features</p>
-            <h2 className="mt-3 font-display text-3xl font-semibold tracking-tight sm:text-5xl">Everything you need. Nothing you don't.</h2>
+            <h2 className="mt-3 font-display text-3xl font-semibold tracking-tight sm:text-5xl">A closer look</h2>
             <p className="mt-4 text-muted-foreground">Tools that share one brain, so your notes know about your tasks and your budget knows about your plans.</p>
           </Reveal>
 
@@ -362,14 +377,6 @@ function HeroMockup() {
     <div className="relative">
       <div aria-hidden className="absolute -inset-x-10 -bottom-10 top-10 rounded-[3rem] bg-primary/20 blur-3xl" />
       <div className="lp-tilt relative overflow-hidden rounded-2xl border border-white/10 bg-card/90 text-left shadow-2xl backdrop-blur-xl sm:rounded-3xl">
-        <div className="flex items-center gap-2 border-b border-border/70 px-4 py-3">
-          <span className="h-2.5 w-2.5 rounded-full bg-red-400/80" />
-          <span className="h-2.5 w-2.5 rounded-full bg-amber-400/80" />
-          <span className="h-2.5 w-2.5 rounded-full bg-emerald-400/80" />
-          <div className="mx-auto flex h-6 w-56 items-center justify-center gap-1.5 rounded-md bg-muted/60 text-[10px] text-muted-foreground">
-            <Lock className="h-2.5 w-2.5" /> lifepulse.app/dashboard
-          </div>
-        </div>
         <div className="grid grid-cols-[150px_1fr] sm:grid-cols-[190px_1fr]">
           <aside className="hidden border-r border-border/70 p-3 sm:block">
             <div className="mb-3 flex items-center gap-2 rounded-lg bg-muted/50 px-2 py-1.5 text-[10px] text-muted-foreground">
@@ -445,11 +452,7 @@ function HeroMockup() {
         </div>
       </div>
 
-      <div className="lp-float absolute -left-4 top-24 hidden w-48 rotate-[-5deg] rounded-2xl bg-note-yellow p-4 text-left shadow-note md:block lg:-left-14">
-        <p className="text-[10px] font-semibold uppercase tracking-wider text-black/55">Idea</p>
-        <p className="mt-1 font-display text-sm text-black/85">Turn Friday's notes into a client checklist</p>
-      </div>
-      <div className="lp-float lp-float-2 absolute -right-4 top-10 hidden w-60 rounded-2xl border border-border bg-card/95 p-3 text-left shadow-2xl backdrop-blur md:block lg:-right-14">
+      <div className="lp-float lp-float-2 absolute -right-4 -top-12 hidden w-60 rounded-2xl border border-border bg-card/95 p-3 text-left shadow-2xl backdrop-blur md:block lg:-right-16">
         <div className="flex items-center gap-2">
           <div className="grid h-7 w-7 place-items-center rounded-lg bg-primary text-primary-foreground">
             <Bot className="h-4 w-4" />
@@ -735,9 +738,6 @@ function LandingStyles() {
       .lp-nowline { animation: lp-now 6s ease-in-out infinite alternate; }
       @keyframes lp-now { from { top: 40%; } to { top: 70%; } }
 
-      .lp-marquee { animation: lp-marquee 40s linear infinite; }
-      .lp-marquee-mask:hover .lp-marquee { animation-play-state: paused; }
-      @keyframes lp-marquee { to { transform: translateX(-50%); } }
       .lp-marquee-mask {
         mask-image: linear-gradient(to right, transparent, #000 10%, #000 90%, transparent);
         -webkit-mask-image: linear-gradient(to right, transparent, #000 10%, #000 90%, transparent);
