@@ -1,6 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Pin, Trash2, Plus, ZoomIn, ZoomOut, Maximize, MousePointerClick } from "lucide-react";
+import { Pin, Trash2, Plus, ZoomIn, ZoomOut, Maximize, MousePointerClick, ScrollText } from "lucide-react";
+import { LifeRulesPanel } from "@/components/life-rules";
+import { useUserSetting } from "@/hooks/use-user-setting";
 import { useCreateItem, useDeleteItem, useItems, useUpdateItem } from "@/hooks/use-lifeos";
 import { NOTE_COLORS, noteColor, noteGradient, type Item } from "@/lib/lifeos-types";
 import { cn } from "@/lib/utils";
@@ -169,6 +171,7 @@ function StickyBoard() {
   };
 
   const zoomPercent = Math.round(zoom * 100);
+  const { value: rulesOpen, save: setRulesOpen } = useUserSetting<boolean>("life-rules-open", true);
 
   return (
     <div className="relative flex h-[calc(100dvh-48px)] lg:h-dvh flex-col overflow-hidden">
@@ -183,14 +186,31 @@ function StickyBoard() {
             <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold text-muted-foreground">{notes.length}</span>
             <span className="hidden text-[11px] text-muted-foreground md:inline">Double-click anywhere to add a note</span>
           </div>
-          <Button
-            onClick={handleAddCenter}
-            size="sm"
-            className="pointer-events-auto h-8 gap-1.5 rounded-xl bg-primary text-xs font-semibold text-primary-foreground shadow-lg hover:bg-primary/95"
-          >
-            <Plus className="h-4 w-4" /> Add Note
-          </Button>
+          <div className="pointer-events-auto flex items-center gap-2">
+            <button
+              onClick={() => setRulesOpen(!rulesOpen)}
+              className={cn(
+                "flex h-8 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold shadow-lg backdrop-blur-lg transition",
+                rulesOpen ? "border-primary/40 bg-primary/15 text-primary" : "border-border/60 bg-background/80 text-foreground hover:text-primary"
+              )}
+            >
+              <ScrollText className="h-4 w-4" /> <span className="hidden sm:inline">Life rules</span>
+            </button>
+            <Button
+              onClick={handleAddCenter}
+              size="sm"
+              className="h-8 gap-1.5 rounded-xl bg-primary text-xs font-semibold text-primary-foreground shadow-lg hover:bg-primary/95"
+            >
+              <Plus className="h-4 w-4" /> Add Note
+            </Button>
+          </div>
         </header>
+
+        {rulesOpen && (
+          <div className="pointer-events-none absolute right-3 top-16 z-20 sm:right-5 sm:top-[72px]">
+            <LifeRulesPanel onClose={() => setRulesOpen(false)} />
+          </div>
+        )}
 
         {/* Scrollable board with native scrollbars */}
         <div
