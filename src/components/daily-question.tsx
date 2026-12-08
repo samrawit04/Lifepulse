@@ -363,13 +363,147 @@ export function DailyQuestion({
   );
 
   if (popup) {
+    const roundBtn =
+      "grid h-12 w-12 place-items-center rounded-full border border-border bg-background/80 text-foreground shadow-sm transition hover:-translate-y-0.5 hover:border-primary/50 hover:text-primary disabled:opacity-40";
     return (
       <Dialog open={popupReady} onOpenChange={(o) => !o && !voice.recording && !saving && dismiss()}>
-        <DialogContent className="dq-pop w-[calc(100vw-1.5rem)] max-w-2xl border-0 bg-transparent p-0 shadow-none [&>button]:hidden">
-          <DialogTitle className="sr-only">Question of the day</DialogTitle>
-          <DialogDescription className="sr-only">{question.text}</DialogDescription>
-          <div aria-hidden className="pointer-events-none absolute -inset-10 -z-10 rounded-[3rem] bg-primary/20 blur-3xl" />
-          {body}
+        <DialogContent onOpenAutoFocus={(e) => e.preventDefault()} className="dq-pop w-[calc(100vw-2rem)] max-w-[400px] gap-0 border-0 bg-transparent p-0 shadow-none outline-none [&>button]:hidden">
+          <div aria-hidden className="pointer-events-none absolute -inset-8 -z-10 rounded-[3rem] bg-primary/25 blur-3xl" />
+          <div className="dq-card rounded-[30px] p-[1.5px] shadow-2xl">
+            <div className="relative overflow-hidden rounded-[28.5px] bg-card">
+              {/* Header: a soft sky with today's date */}
+              <div className="dq-sky relative h-32 overflow-hidden">
+                <div aria-hidden className="dq-orb absolute -left-8 -top-10 h-36 w-36 rounded-full bg-white/40 blur-2xl" />
+                <div aria-hidden className="dq-orb dq-orb-2 absolute -right-6 top-6 h-28 w-28 rounded-full bg-amber-200/60 blur-2xl" />
+                {[12, 28, 46, 63, 78, 90].map((left, i) => (
+                  <span
+                    key={left}
+                    aria-hidden
+                    className="dq-twinkle absolute h-1 w-1 rounded-full bg-white"
+                    style={{ left: `${left}%`, top: `${18 + ((i * 23) % 50)}%`, animationDelay: `${i * 0.45}s` }}
+                  />
+                ))}
+                <button
+                  onClick={dismiss}
+                  disabled={voice.recording || saving}
+                  className="absolute right-3 top-3 grid h-8 w-8 place-items-center rounded-full bg-white/30 text-white backdrop-blur transition hover:bg-white/50"
+                  aria-label="Not today"
+                  title="Not today"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+                <div className="relative flex h-full flex-col items-center justify-center text-center text-white">
+                  <p className="text-[10px] font-bold uppercase tracking-[0.3em] text-white/85">Question of the day</p>
+                  <p className="mt-1.5 font-display text-2xl font-semibold drop-shadow-sm">{format(now, "EEEE")}</p>
+                  <p className="text-xs font-medium text-white/85">{format(now, "MMMM d")}</p>
+                </div>
+              </div>
+
+              <div className="px-6 pb-6 pt-5">
+                <p className="text-center text-xs font-medium text-muted-foreground">Hey {name},</p>
+                <DialogTitle asChild>
+                  <h2 key={question.text} className="dq-question mt-1 text-balance text-center font-display text-xl font-semibold leading-snug text-foreground">
+                    {question.text.replace(new RegExp(`^(hey\\s+)?${name},?\\s*`, "i"), "").replace(/^./, (c) => c.toUpperCase())}
+                  </h2>
+                </DialogTitle>
+                <DialogDescription className="sr-only">Answer by writing, by voice, or add a selfie.</DialogDescription>
+
+                <textarea
+                  value={answer}
+                  onChange={(e) => setAnswer(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void submit();
+                  }}
+                  rows={3}
+                  placeholder={voice.recording ? (voice.transcribes ? "Listening…" : "Recording…") : question.list ? "A few things, one per line…" : "Your answer…"}
+                  className="mt-4 w-full resize-none rounded-2xl border border-border bg-muted/40 px-4 py-3 text-center text-sm leading-relaxed text-foreground placeholder:text-muted-foreground/70 focus:border-primary/50 focus:bg-background focus:text-left focus:outline-none focus:ring-2 focus:ring-primary/20"
+                />
+
+                {(voice.audio || selfie) && !voice.recording && (
+                  <div className="mt-3 flex items-center justify-center gap-2">
+                    {voice.audio && (
+                      <div className="flex items-center gap-1 rounded-full border border-border bg-background/70 py-0.5 pl-0.5 pr-1.5">
+                        <audio src={voice.audio.url} controls className="h-8 w-44" />
+                        <button onClick={voice.clear} className="rounded-full p-1 text-muted-foreground hover:text-destructive" aria-label="Remove recording">
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    )}
+                    {selfie && (
+                      <div className="relative">
+                        <img src={selfie.url} alt="Your selfie" className="h-11 w-11 rounded-xl object-cover ring-2 ring-primary/40" />
+                        <button
+                          onClick={() => {
+                            URL.revokeObjectURL(selfie.url);
+                            setSelfie(null);
+                          }}
+                          className="absolute -right-1.5 -top-1.5 grid h-5 w-5 place-items-center rounded-full bg-card text-muted-foreground shadow ring-1 ring-border hover:text-destructive"
+                          aria-label="Remove selfie"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Selfie · voice · another question */}
+                <div className="mt-4 flex items-end justify-center gap-5">
+                  <div className="flex flex-col items-center gap-1">
+                    <button onClick={() => setCameraOpen(true)} disabled={voice.recording} className={roundBtn} aria-label="Selfie of the day">
+                      <Camera className="h-5 w-5" />
+                    </button>
+                    <span className="text-[10px] text-muted-foreground">Selfie</span>
+                  </div>
+                  <div className="flex flex-col items-center gap-1">
+                    {voice.recording ? (
+                      <button onClick={voice.stop} className="dq-rec grid h-16 w-16 place-items-center rounded-full bg-destructive text-white shadow-lg" aria-label="Stop recording">
+                        <Square className="h-5 w-5 fill-current" />
+                      </button>
+                    ) : (
+                      <button
+                        onClick={() => {
+                          baseText.current = answer.trim();
+                          if (voice.audio) voice.clear();
+                          void voice.start();
+                        }}
+                        className="grid h-16 w-16 place-items-center rounded-full bg-gradient-to-br from-primary to-emerald-600 text-primary-foreground shadow-lg shadow-primary/30 transition hover:-translate-y-0.5 hover:shadow-primary/50"
+                        aria-label="Answer by voice"
+                      >
+                        <Mic className="h-6 w-6" />
+                      </button>
+                    )}
+                    <span className={cn("text-[10px]", voice.recording ? "font-semibold text-destructive" : "text-muted-foreground")}>
+                      {voice.recording ? `${Math.floor(voice.seconds / 60)}:${String(voice.seconds % 60).padStart(2, "0")} · tap to stop` : voice.audio ? "Record again" : "Speak"}
+                    </span>
+                  </div>
+                  <div className="flex flex-col items-center gap-1">
+                    <button onClick={anotherQuestion} disabled={voice.recording || saving} className={roundBtn} aria-label="Another question">
+                      <RefreshCw className="h-5 w-5" />
+                    </button>
+                    <span className="text-[10px] text-muted-foreground">Another</span>
+                  </div>
+                </div>
+
+                <Button onClick={() => void submit()} disabled={!canSave} className="mt-5 h-11 w-full gap-1.5 rounded-full text-sm font-semibold shadow-md">
+                  {saving && <Loader2 className="h-4 w-4 animate-spin" />}
+                  {saving ? "Saving…" : "Save answer"}
+                </Button>
+                <button onClick={dismiss} disabled={voice.recording || saving} className="mt-2 w-full text-center text-xs text-muted-foreground transition hover:text-foreground">
+                  Maybe later
+                </button>
+              </div>
+            </div>
+          </div>
+          <SelfieCamera
+            open={cameraOpen}
+            onOpenChange={setCameraOpen}
+            onCapture={(blob) => {
+              if (selfie) URL.revokeObjectURL(selfie.url);
+              setSelfie({ blob, url: URL.createObjectURL(blob) });
+            }}
+          />
+          <style>{STYLES}</style>
         </DialogContent>
       </Dialog>
     );
@@ -389,6 +523,11 @@ const STYLES = `
         @media (prefers-reduced-motion: reduce) { .dq-card, .dq-question, .dq-orb { animation: none !important; } }
   .dq-pop { animation: dq-pop .8s cubic-bezier(.2,.9,.25,1.15) both; }
   @keyframes dq-pop { 0% { opacity: 0; transform: perspective(1000px) rotateX(22deg) translateY(40px) scale(.9); } 100% { opacity: 1; transform: none; } }
+  .dq-sky { background: linear-gradient(135deg, oklch(0.62 0.15 160), oklch(0.7 0.13 190) 45%, oklch(0.8 0.13 75)); background-size: 180% 180%; animation: dq-border 10s ease infinite; }
+  .dq-twinkle { animation: dq-twinkle 2.6s ease-in-out infinite; opacity: .2; }
+  @keyframes dq-twinkle { 0%,100% { opacity: .15; transform: scale(.6); } 50% { opacity: .95; transform: scale(1.3); } }
+  .dq-rec { box-shadow: 0 0 0 0 rgba(239,68,68,.55); animation: dq-rec 1.4s ease-out infinite; }
+  @keyframes dq-rec { to { box-shadow: 0 0 0 16px rgba(239,68,68,0); } }
   .dq-check { animation: dq-check .6s cubic-bezier(.2,.9,.3,1.4) both; }
   @keyframes dq-check { from { transform: scale(.3); opacity: 0; } to { transform: scale(1); opacity: 1; } }
   @media (prefers-reduced-motion: reduce) { .dq-pop, .dq-check { animation: none !important; } }
