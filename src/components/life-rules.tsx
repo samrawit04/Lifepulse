@@ -178,7 +178,16 @@ export function LifeRules() {
 }
 
 /** Floating "pinned paper" with your life rules, for the sticky board. */
-export function LifeRulesPanel({ onClose }: { onClose: () => void }) {
+export function LifeRulesPanel({
+  onClose,
+  onDragHandlePointerDown,
+  dragging = false,
+}: {
+  onClose: () => void;
+  /** Lets the board move this card around by its top edge */
+  onDragHandlePointerDown?: (e: React.PointerEvent) => void;
+  dragging?: boolean;
+}) {
   const { rules, save, isLoading } = useLifeRules();
   const [draft, setDraft] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -201,11 +210,23 @@ export function LifeRulesPanel({ onClose }: { onClose: () => void }) {
   return (
     <div
       onDoubleClick={(e) => e.stopPropagation()}
-      className="lr-paper pointer-events-auto relative w-[290px] max-w-[calc(100vw-1.5rem)] rotate-[0.6deg] rounded-[4px] bg-[#fbf7ee] px-5 pb-4 pt-6 text-neutral-800 shadow-[0_18px_40px_-14px_rgba(0,0,0,.6)]"
+      className={cn(
+        "lr-paper pointer-events-auto relative w-[290px] max-w-[calc(100vw-1.5rem)] rounded-[4px] bg-[#fbf7ee] px-5 pb-4 pt-6 text-neutral-800 transition-[transform,box-shadow] duration-150",
+        dragging ? "rotate-0 scale-[1.02] shadow-[0_28px_60px_-14px_rgba(0,0,0,.7)]" : "rotate-[0.6deg] shadow-[0_18px_40px_-14px_rgba(0,0,0,.6)]"
+      )}
     >
+      {/* drag area: the top of the paper */}
+      {onDragHandlePointerDown && (
+        <div
+          onPointerDown={onDragHandlePointerDown}
+          className={cn("absolute inset-x-8 top-0 z-10 h-12 touch-none", dragging ? "cursor-grabbing" : "cursor-grab")}
+          title="Drag to move"
+          aria-label="Drag to move"
+        />
+      )}
       {/* pin */}
       <span aria-hidden className="absolute -top-2 left-1/2 h-4 w-4 -translate-x-1/2 rounded-full bg-gradient-to-br from-rose-400 to-rose-600 shadow-[0_3px_5px_rgba(0,0,0,.35)] ring-2 ring-white/60" />
-      <button onClick={onClose} className="absolute right-2 top-2 rounded-full p-1 text-neutral-400 transition hover:bg-black/5 hover:text-neutral-700" aria-label="Hide life rules" title="Hide">
+      <button onClick={onClose} className="absolute right-2 top-2 z-20 rounded-full p-1 text-neutral-400 transition hover:bg-black/5 hover:text-neutral-700" aria-label="Hide life rules" title="Hide">
         <X className="h-3.5 w-3.5" />
       </button>
 

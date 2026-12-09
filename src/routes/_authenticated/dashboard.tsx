@@ -97,7 +97,7 @@ function Dashboard() {
           </h1>
         </div>
         {streak > 0 && (
-          <div className="flex items-center gap-2 rounded-full border border-amber-400/30 bg-amber-400/10 px-3.5 py-1.5 text-sm font-semibold text-amber-600 dark:text-amber-300">
+          <div className="flex items-center gap-2 rounded-full border border-primary/30 bg-primary/10 px-3.5 py-1.5 text-sm font-semibold text-primary">
             <Flame className="h-4 w-4" /> {streak}-day streak
           </div>
         )}

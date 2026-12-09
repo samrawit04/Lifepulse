@@ -78,6 +78,9 @@ type TodayState = { date: string; offset: number; dismissed: boolean };
 const NO_REFLECTIONS: Reflection[] = [];
 const NO_STATE: TodayState = { date: "", offset: 0, dismissed: false };
 
+/** The pop-up comes back on every page load until today's question is answered; closing it only hides it until the next load. */
+let popupClosedThisLoad = false;
+
 const dayNumber = (d: Date) => Math.floor(new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() / 86_400_000);
 
 /** A friendly question each day, with every answer kept so you can look back. */
@@ -99,6 +102,12 @@ export function DailyQuestion({
   const [saving, setSaving] = useState(false);
   const [popupReady, setPopupReady] = useState(false);
   const [thanks, setThanks] = useState(false);
+  const [closed, setClosed] = useState(popupClosedThisLoad);
+  // After answering, the user can keep going with more questions, one card each
+  const [continuing, setContinuing] = useState(false);
+  const [answeredNow, setAnsweredNow] = useState(0);
+  // Wait for the first-visit tour to finish before popping up
+  const { value: tourDone, isLoading: tourLoading } = useUserSetting<boolean>("onboarding-tour-done", false);
 
   // Let the page settle for a moment, then the card appears
   useEffect(() => {
@@ -107,11 +116,6 @@ export function DailyQuestion({
     return () => window.clearTimeout(t);
   }, [popup]);
   // After saving, say thank you briefly, then the pop-up goes away
-  useEffect(() => {
-    if (!thanks) return;
-    const t = window.setTimeout(() => setThanks(false), 1800);
-    return () => window.clearTimeout(t);
-  }, [thanks]);
   // Text typed before speaking; the transcript is added after it
   const baseText = useRef("");
   const voice = useVoiceAnswer((finalText, interim) => {
@@ -169,7 +173,10 @@ export function DailyQuestion({
       voice.clear();
       if (selfie) URL.revokeObjectURL(selfie.url);
       setSelfie(null);
-      if (popup) setThanks(true);
+      if (popup) {
+        setAnsweredNow((n) => n + 1);
+        setThanks(true);
+      }
       else toast.success("Saved to your reflections");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Couldn't save your answer");
@@ -184,10 +191,15 @@ export function DailyQuestion({
   };
 
   const dismiss = () => saveState({ ...state, dismissed: true });
+  const closePopup = () => {
+    popupClosedThisLoad = true;
+    setClosed(true);
+    setThanks(false);
+  };
 
   if (popup && thanks) {
     return (
-      <Dialog open onOpenChange={() => setThanks(false)}>
+      <Dialog open onOpenChange={(o) => !o && closePopup()}>
         <DialogContent className="dq-pop w-[calc(100vw-2rem)] max-w-sm overflow-hidden rounded-3xl border-0 bg-card p-0 text-center shadow-2xl [&>button]:hidden">
           <div className="relative px-6 py-10">
             <div aria-hidden className="dq-orb pointer-events-none absolute -right-10 -top-12 h-40 w-40 rounded-full bg-primary/30 blur-3xl" />
@@ -196,17 +208,33 @@ export function DailyQuestion({
               <Check className="h-8 w-8" />
             </div>
             <DialogTitle className="relative mt-5 font-display text-xl font-semibold text-foreground">Saved, {name}!</DialogTitle>
-            <DialogDescription className="relative mt-1 text-sm text-muted-foreground">It's in your Reflections album.</DialogDescription>
+            <DialogDescription className="relative mt-1 text-sm text-muted-foreground">
+              {answeredNow > 1 ? `${answeredNow} answers today. ` : ""}It's in your Reflections album.
+            </DialogDescription>
+            <div className="relative mt-6 flex flex-col gap-2">
+              <Button
+                onClick={() => {
+                  setContinuing(true);
+                  setThanks(false);
+                }}
+                className="h-11 w-full rounded-full text-sm font-semibold"
+              >
+                Answer another question
+              </Button>
+              <button onClick={closePopup} className="h-9 w-full rounded-full text-sm text-muted-foreground transition hover:text-foreground">
+                I'm done for today
+              </button>
+            </div>
           </div>
         </DialogContent>
         <style>{STYLES}</style>
       </Dialog>
     );
   }
-  if (popup && (answeredToday || state.dismissed)) return null;
+  if (popup && (closed || tourLoading || !tourDone || (answeredToday && !continuing))) return null;
 
   // Answered or skipped today: a slim line so the answers are always one tap away
-  if (answeredToday || state.dismissed) {
+  if ((answeredToday && !continuing) || (state.dismissed && !answeredToday)) {
     return (
       <>
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card/50 px-4 py-3 sm:mb-8">
@@ -221,9 +249,13 @@ export function DailyQuestion({
             )}
           </p>
           <div className="flex items-center gap-2">
-            {!answeredToday && (
+            {!answeredToday ? (
               <button onClick={() => saveState({ ...state, dismissed: false })} className="text-xs font-semibold text-primary hover:underline">
                 Answer now
+              </button>
+            ) : (
+              <button onClick={() => setContinuing(true)} className="text-xs font-semibold text-primary hover:underline">
+                Answer another
               </button>
             )}
             {reflections.length > 0 && !hideAnswersLink && (
@@ -366,9 +398,12 @@ export function DailyQuestion({
     const roundBtn =
       "grid h-12 w-12 place-items-center rounded-full border border-border bg-background/80 text-foreground shadow-sm transition hover:-translate-y-0.5 hover:border-primary/50 hover:text-primary disabled:opacity-40";
     return (
-      <Dialog open={popupReady} onOpenChange={(o) => !o && !voice.recording && !saving && dismiss()}>
+      <Dialog open={popupReady} onOpenChange={(o) => !o && !voice.recording && !saving && closePopup()}>
         <DialogContent onOpenAutoFocus={(e) => e.preventDefault()} className="dq-pop w-[calc(100vw-2rem)] max-w-[400px] gap-0 border-0 bg-transparent p-0 shadow-none outline-none [&>button]:hidden">
           <div aria-hidden className="pointer-events-none absolute -inset-8 -z-10 rounded-[3rem] bg-primary/25 blur-3xl" />
+          {/* a deck of cards behind: more questions waiting */}
+          <div aria-hidden className="pointer-events-none absolute inset-x-6 -bottom-3 top-6 -z-10 rotate-[4deg] rounded-[30px] bg-card/70 shadow-xl ring-1 ring-border" />
+          <div aria-hidden className="pointer-events-none absolute inset-x-3 -bottom-1.5 top-3 -z-10 -rotate-[2.5deg] rounded-[30px] bg-card/85 shadow-xl ring-1 ring-border" />
           <div className="dq-card rounded-[30px] p-[1.5px] shadow-2xl">
             <div className="relative overflow-hidden rounded-[28.5px] bg-card">
               {/* Header: a soft sky with today's date */}
@@ -384,7 +419,7 @@ export function DailyQuestion({
                   />
                 ))}
                 <button
-                  onClick={dismiss}
+                  onClick={closePopup}
                   disabled={voice.recording || saving}
                   className="absolute right-3 top-3 grid h-8 w-8 place-items-center rounded-full bg-white/30 text-white backdrop-blur transition hover:bg-white/50"
                   aria-label="Not today"
@@ -489,7 +524,7 @@ export function DailyQuestion({
                   {saving && <Loader2 className="h-4 w-4 animate-spin" />}
                   {saving ? "Saving…" : "Save answer"}
                 </Button>
-                <button onClick={dismiss} disabled={voice.recording || saving} className="mt-2 w-full text-center text-xs text-muted-foreground transition hover:text-foreground">
+                <button onClick={closePopup} disabled={voice.recording || saving} className="mt-2 w-full text-center text-xs text-muted-foreground transition hover:text-foreground">
                   Maybe later
                 </button>
               </div>

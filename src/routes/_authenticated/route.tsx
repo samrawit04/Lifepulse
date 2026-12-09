@@ -4,6 +4,7 @@ import { AppShell } from "@/components/app-shell";
 import { NotificationProvider } from "@/lib/notification-context";
 import { PageLoadingSpinner } from "@/components/page-loading-spinner";
 import { WelcomeSeeder } from "@/components/welcome-seeder";
+import { OnboardingTour } from "@/components/onboarding-tour";
 
 export const Route = createFileRoute("/_authenticated")({
   ssr: false,
@@ -17,6 +18,7 @@ export const Route = createFileRoute("/_authenticated")({
     <NotificationProvider>
       <AppShell>
         <WelcomeSeeder />
+        <OnboardingTour />
         <Outlet />
       </AppShell>
     </NotificationProvider>

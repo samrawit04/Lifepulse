@@ -22,8 +22,10 @@ export function EmojiPicker({ anchorEl, onSelect, onClose }: { anchorEl: HTMLEle
     const pickerWidth = 288; // w-72 = 18rem = 288px
     const pickerHeight = 240;
     const left = Math.max(8, Math.min(rect.right - pickerWidth, window.innerWidth - pickerWidth - 8));
-    const top = rect.top - pickerHeight - 8;
-    setPos({ top: Math.max(8, top), left });
+    const above = rect.top - pickerHeight - 8;
+    // Not enough room above (e.g. near the top of the page): open below instead
+    const top = above < 8 ? rect.bottom + 8 : above;
+    setPos({ top, left });
   }, [anchorEl]);
 
   useEffect(() => {

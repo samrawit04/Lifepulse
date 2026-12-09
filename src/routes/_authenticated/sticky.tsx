@@ -172,11 +172,43 @@ function StickyBoard() {
 
   const zoomPercent = Math.round(zoom * 100);
   const { value: rulesOpen, save: setRulesOpen } = useUserSetting<boolean>("life-rules-open", true);
+  // Where the life-rules card sits on the screen (saved, so it stays where you put it)
+  const { value: rulesPos, save: saveRulesPos } = useUserSetting<{ x: number; y: number } | null>("life-rules-pos", null);
+  const [dragPos, setDragPos] = useState<{ x: number; y: number } | null>(null);
+  const boardAreaRef = useRef<HTMLDivElement>(null);
+  const rulesRef = useRef<HTMLDivElement>(null);
+
+  const startRulesDrag = (e: React.PointerEvent) => {
+    const area = boardAreaRef.current?.getBoundingClientRect();
+    const card = rulesRef.current?.getBoundingClientRect();
+    if (!area || !card) return;
+    e.preventDefault();
+    const offX = e.clientX - card.left;
+    const offY = e.clientY - card.top;
+    let last = { x: card.left - area.left, y: card.top - area.top };
+    const move = (ev: PointerEvent) => {
+      last = {
+        x: Math.max(0, Math.min(area.width - card.width, ev.clientX - area.left - offX)),
+        y: Math.max(48, Math.min(area.height - 60, ev.clientY - area.top - offY)),
+      };
+      setDragPos(last);
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      saveRulesPos(last);
+      setDragPos(null);
+    };
+    setDragPos(last);
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  };
+  const shownRulesPos = dragPos ?? rulesPos;
 
   return (
     <div className="relative flex h-[calc(100dvh-48px)] lg:h-dvh flex-col overflow-hidden">
       {/* Board fills the whole page; the toolbar floats over its top edge */}
-      <div className="relative flex-1 min-h-0 overflow-hidden">
+      <div ref={boardAreaRef} className="relative flex-1 min-h-0 overflow-hidden">
         <header
           onDoubleClick={(e) => e.stopPropagation()}
           className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center justify-between gap-2 px-3 pt-2.5 sm:px-4 sm:pt-3"
@@ -207,8 +239,20 @@ function StickyBoard() {
         </header>
 
         {rulesOpen && (
-          <div className="pointer-events-none absolute right-3 top-16 z-20 sm:right-5 sm:top-[72px]">
-            <LifeRulesPanel onClose={() => setRulesOpen(false)} />
+          <div
+            ref={rulesRef}
+            className={cn("pointer-events-none absolute z-20", !shownRulesPos && "right-3 top-16 sm:right-5 sm:top-[72px]")}
+            style={
+              shownRulesPos
+                ? {
+                    // keep it on screen if the window got smaller since it was placed
+                    left: `min(${shownRulesPos.x}px, calc(100% - 300px))`,
+                    top: `min(${shownRulesPos.y}px, calc(100% - 80px))`,
+                  }
+                : undefined
+            }
+          >
+            <LifeRulesPanel onClose={() => setRulesOpen(false)} onDragHandlePointerDown={startRulesDrag} dragging={!!dragPos} />
           </div>
         )}
 

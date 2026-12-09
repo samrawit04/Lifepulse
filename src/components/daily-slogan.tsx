@@ -1,5 +1,6 @@
-import { useState } from "react";
-import { Pencil, Quote } from "lucide-react";
+import { useRef, useState } from "react";
+import { Pencil, Quote, Smile } from "lucide-react";
+import { EmojiPicker } from "@/components/notebook/emoji-picker";
 import { useUserSetting } from "@/hooks/use-user-setting";
 
 type Slogan = { text: string; updated_at: string };
@@ -11,6 +12,23 @@ export function DailySlogan() {
   const { value, save, isLoading } = useUserSetting<Slogan>("slogan", NO_SLOGAN);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
+  const inputRef = useRef<HTMLInputElement>(null);
+  const emojiBtnRef = useRef<HTMLButtonElement>(null);
+  const [emojiOpen, setEmojiOpen] = useState(false);
+
+  // Put the emoji where the cursor is
+  const insertEmoji = (emoji: string) => {
+    const el = inputRef.current;
+    const start = el?.selectionStart ?? draft.length;
+    const end = el?.selectionEnd ?? draft.length;
+    const next = (draft.slice(0, start) + emoji + draft.slice(end)).slice(0, MAX);
+    setDraft(next);
+    requestAnimationFrame(() => {
+      el?.focus();
+      const pos = start + emoji.length;
+      el?.setSelectionRange(pos, pos);
+    });
+  };
 
   if (isLoading) return null;
 
@@ -40,15 +58,29 @@ export function DailySlogan() {
             className="relative flex min-w-0 flex-1 flex-wrap items-center gap-2"
           >
             <input
+              ref={inputRef}
               autoFocus
               value={draft}
               maxLength={MAX}
               onChange={(e) => setDraft(e.target.value)}
               onKeyDown={(e) => e.key === "Escape" && setEditing(false)}
-              placeholder="Write the words you want to live by today…"
+              placeholder="Write the words you want to live by today… ✨"
               className="h-10 min-w-0 flex-1 rounded-xl border border-border bg-background/70 px-3 text-[15px] text-foreground placeholder:text-muted-foreground focus:border-primary/50 focus:outline-none focus:ring-2 focus:ring-primary/20"
               style={{ fontFamily: "Georgia, 'Iowan Old Style', serif" }}
             />
+            <button
+              ref={emojiBtnRef}
+              type="button"
+              onClick={() => setEmojiOpen((o) => !o)}
+              className="grid h-10 w-10 place-items-center rounded-xl border border-border bg-background/70 text-muted-foreground transition hover:border-primary/50 hover:text-primary"
+              aria-label="Add emoji"
+              title="Add emoji"
+            >
+              <Smile className="h-4 w-4" />
+            </button>
+            {emojiOpen && emojiBtnRef.current && (
+              <EmojiPicker anchorEl={emojiBtnRef.current} onSelect={insertEmoji} onClose={() => setEmojiOpen(false)} />
+            )}
             <button type="submit" className="h-10 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground hover:bg-primary/90">
               Save
             </button>
