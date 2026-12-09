@@ -120,6 +120,7 @@ export function SidebarUserProfile({ onSignOut, onOpenSettings, onCustomize }: S
         {(onOpenSettings || onCustomize) && (
           <button
             type="button"
+            data-tour="settings"
             onClick={onOpenSettings || onCustomize}
             className="group flex w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-sidebar-foreground/80 transition-colors hover:bg-white/[0.04] hover:text-foreground"
             title="Open workspace settings"

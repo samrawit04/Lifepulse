@@ -12,6 +12,7 @@ import {
   CheckCircle2,
   ChevronDown,
   Clapperboard,
+  Images,
   LayoutDashboard,
   Menu,
   NotebookText,
@@ -216,6 +217,17 @@ function Landing() {
               Stop switching between six apps. Start getting things done.
             </p>
           </Reveal>
+          <Reveal delay={240}>
+            <div className="mt-9 flex flex-col items-center justify-center gap-3 sm:flex-row">
+              <PrimaryCta>Get started, it's free</PrimaryCta>
+              <Link
+                to="/auth"
+                className="inline-flex items-center justify-center rounded-full border border-border bg-card/60 px-6 py-3 text-sm font-semibold text-foreground backdrop-blur transition hover:-translate-y-0.5 hover:border-primary/50 hover:text-primary"
+              >
+                Sign in
+              </Link>
+            </div>
+          </Reveal>
         </section>
 
         {/* ── App preview ── */}
@@ -373,101 +385,136 @@ function Landing() {
 // ─── Hero product mockup ─────────────────────────────────────────────────────
 
 function HeroMockup() {
+  const nav = [
+    { i: LayoutDashboard, l: "Dashboard", a: true },
+    { i: StickyNote, l: "Sticky Notes" },
+    { i: NotebookText, l: "Notebooks" },
+    { i: CalendarDays, l: "Calendar" },
+    { i: CheckCircle2, l: "Tasks" },
+    { i: Wallet, l: "Expenses" },
+    { i: Clapperboard, l: "Watch" },
+    { i: BookOpen, l: "Books" },
+    { i: Images, l: "Reflections" },
+  ];
+  const todo = [
+    { t: "Send proposal to Lina", m: "Overdue · was due Mar 8", p: "High", over: true },
+    { t: "Team standup", m: "Today · 9:30 AM", p: "Medium" },
+    { t: "Review March budget", m: "Due today", p: "Low" },
+  ];
   return (
     <div className="relative">
       <div aria-hidden className="absolute -inset-x-10 -bottom-10 top-10 rounded-[3rem] bg-primary/20 blur-3xl" />
-      <div className="lp-tilt relative overflow-hidden rounded-2xl border border-white/10 bg-card/90 text-left shadow-2xl backdrop-blur-xl sm:rounded-3xl">
-        <div className="grid grid-cols-[150px_1fr] sm:grid-cols-[190px_1fr]">
-          <aside className="hidden border-r border-border/70 p-3 sm:block">
-            <div className="mb-3 flex items-center gap-2 rounded-lg bg-muted/50 px-2 py-1.5 text-[10px] text-muted-foreground">
-              <Search className="h-3 w-3" /> Search everything
+      <div className="lp-tilt relative overflow-hidden rounded-2xl border border-white/10 bg-background/95 text-left shadow-2xl backdrop-blur-xl sm:rounded-3xl">
+        <div className="grid grid-cols-1 sm:grid-cols-[180px_1fr] lg:grid-cols-[200px_1fr]">
+          {/* Sidebar */}
+          <aside className="hidden flex-col border-r border-border/70 bg-sidebar/60 p-3 sm:flex">
+            <div className="mb-3 flex items-center gap-2 px-1">
+              <img src="/logo.png" alt="" className="h-6 w-6 rounded-lg object-cover" />
+              <span className="font-display text-xs font-semibold">LifePulse</span>
+              <Bell className="ml-auto h-3.5 w-3.5 text-muted-foreground" />
             </div>
-            {[
-              { i: LayoutDashboard, l: "Dashboard", a: true },
-              { i: StickyNote, l: "Sticky Notes" },
-              { i: NotebookText, l: "Notebooks" },
-              { i: CalendarDays, l: "Calendar" },
-              { i: CheckCircle2, l: "Tasks" },
-              { i: Wallet, l: "Expenses" },
-              { i: Clapperboard, l: "Watch" },
-              { i: BookOpen, l: "Books" },
-            ].map(({ i: I, l, a }) => (
-              <div key={l} className={cn("mb-0.5 flex items-center gap-2 rounded-lg px-2 py-1.5 text-[11px]", a ? "bg-primary/15 font-semibold text-foreground" : "text-muted-foreground")}>
+            <div className="mb-3 flex items-center gap-2 rounded-lg border border-border/60 bg-muted/40 px-2 py-1.5 text-[10px] text-muted-foreground">
+              <Search className="h-3 w-3" /> Search everything…
+            </div>
+            {nav.map(({ i: I, l, a }) => (
+              <div key={l} className={cn("mb-0.5 flex items-center gap-2 rounded-lg px-2 py-1.5 text-[11px]", a ? "bg-primary/10 font-semibold text-foreground" : "text-muted-foreground")}>
                 <I className={cn("h-3.5 w-3.5", a && "text-primary")} /> {l}
               </div>
             ))}
-          </aside>
-          <div className="col-span-2 p-4 sm:col-span-1 sm:p-6">
-            <p className="text-[10px] text-muted-foreground sm:text-xs">Monday, March 9</p>
-            <p className="font-display text-lg font-semibold sm:text-2xl">
-              Good morning, <span className="text-primary">Sara</span>
-            </p>
-            <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
-              {[
-                ["Open tasks", "8"],
-                ["Events today", "3"],
-                ["Spent this week", "2,140"],
-                ["Notes", "46"],
-              ].map(([k, v]) => (
-                <div key={k} className="rounded-xl border border-border/70 bg-background/40 p-2.5 sm:p-3">
-                  <p className="text-[9px] uppercase tracking-wider text-muted-foreground">{k}</p>
-                  <p className="mt-0.5 font-display text-base font-semibold sm:text-xl">{v}</p>
-                </div>
-              ))}
+            <div className="mt-auto flex items-center gap-2 border-t border-border/60 px-1 pt-3">
+              <span className="grid h-6 w-6 place-items-center rounded-full bg-primary/20 text-[9px] font-bold text-primary">SA</span>
+              <span className="text-[10px] font-medium">Sara</span>
             </div>
-            <div className="mt-3 grid gap-3 sm:grid-cols-[1.3fr_1fr]">
-              <div className="rounded-xl border border-border/70 bg-background/40 p-3">
-                <p className="mb-2 text-[11px] font-semibold">Today</p>
-                {[
-                  ["Send proposal to Lina", "high", true],
-                  ["Gym · 6:00 PM", "medium", false],
-                  ["Review March budget", "low", false],
-                ].map(([t, p, done]) => (
-                  <div key={t as string} className="flex items-center gap-2 border-b border-border/50 py-1.5 text-[11px] last:border-0">
-                    <span className={cn("grid h-3.5 w-3.5 place-items-center rounded border", done ? "border-primary bg-primary text-primary-foreground" : "border-border")}>
-                      {done && <Check className="h-2.5 w-2.5" />}
-                    </span>
-                    <span className={cn("flex-1", done && "text-muted-foreground line-through")}>{t}</span>
-                    <span
-                      className={cn(
-                        "rounded px-1.5 py-0.5 text-[8px] font-semibold uppercase",
-                        p === "high" ? "bg-destructive/15 text-destructive" : p === "medium" ? "bg-amber-500/15 text-amber-500" : "bg-muted text-muted-foreground"
-                      )}
-                    >
-                      {p}
-                    </span>
-                  </div>
-                ))}
+          </aside>
+
+          {/* Dashboard */}
+          <div className="p-4 sm:p-6">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="text-[10px] text-muted-foreground sm:text-xs">Monday, March 9, 2026</p>
+                <p className="mt-1 font-display text-lg font-semibold sm:text-2xl">
+                  Good morning, <span className="text-primary">Sara</span>
+                </p>
               </div>
-              <div className="rounded-xl border border-border/70 bg-background/40 p-3">
-                <p className="mb-2 text-[11px] font-semibold">Spending this week</p>
-                <div className="flex h-20 items-end gap-1.5">
-                  {[40, 65, 30, 80, 55, 25, 60].map((h, i) => (
-                    <div key={i} className="lp-bar flex-1 rounded-t bg-primary/70" style={{ height: `${h}%`, animationDelay: `${i * 90}ms` }} />
+              <span className="shrink-0 rounded-full border border-primary/30 bg-primary/10 px-2.5 py-1 text-[10px] font-semibold text-primary">5-day streak</span>
+            </div>
+
+            <div className="mt-3 flex items-center gap-3 rounded-xl border border-primary/25 bg-card/60 px-3 py-2.5">
+              <span className="grid h-7 w-7 place-items-center rounded-lg bg-gradient-to-br from-primary to-emerald-600 font-serif text-sm font-bold text-primary-foreground">"</span>
+              <div className="min-w-0">
+                <p className="text-[8px] font-bold uppercase tracking-[0.2em] text-primary">My slogan</p>
+                <p className="truncate text-[12px] text-foreground sm:text-sm" style={{ fontFamily: "Georgia, serif" }}>Small steps every day add up 🌱</p>
+              </div>
+            </div>
+
+            <div className="mt-3 grid gap-3 lg:grid-cols-3">
+              <div className="rounded-xl border border-border/70 bg-card/50 p-3 lg:col-span-2">
+                <p className="text-[12px] font-semibold">Today's focus</p>
+                <p className="text-[10px] text-muted-foreground">3 tasks to do · 2 things on your schedule</p>
+                <div className="mt-2.5 grid gap-3 sm:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <p className="text-[10px] font-semibold">To do <span className="ml-1 rounded-full bg-muted px-1.5 text-[9px] text-muted-foreground">3</span></p>
+                    {todo.map((r) => (
+                      <div key={r.t} className="flex items-center gap-2 rounded-lg border border-border/70 bg-background/50 px-2 py-1.5">
+                        <span className="h-3 w-3 shrink-0 rounded border-2 border-muted-foreground/40" />
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-[11px] font-medium">{r.t}</p>
+                          <p className={cn("text-[9px]", r.over ? "text-destructive" : "text-muted-foreground")}>{r.m}</p>
+                        </div>
+                        <span className={cn("rounded px-1 py-0.5 text-[8px] font-semibold", r.p === "High" ? "bg-destructive/15 text-destructive" : r.p === "Medium" ? "bg-amber-500/15 text-amber-500" : "bg-muted text-muted-foreground")}>{r.p}</span>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="space-y-1.5">
+                    <p className="text-[10px] font-semibold">Schedule <span className="ml-1 rounded-full bg-muted px-1.5 text-[9px] text-muted-foreground">2</span></p>
+                    <div className="flex items-center gap-2 rounded-lg border border-primary/40 bg-primary/[0.07] px-2 py-2">
+                      <span className="w-12 text-[10px] font-semibold text-primary">10:30 AM</span>
+                      <span className="flex-1 truncate text-[11px] font-medium">Team sync</span>
+                      <span className="text-[8px] font-semibold uppercase text-primary">in 15 min</span>
+                    </div>
+                    <div className="flex items-center gap-2 rounded-lg border border-border/70 bg-background/50 px-2 py-2">
+                      <span className="w-12 text-[10px] font-semibold text-muted-foreground">2:00 PM</span>
+                      <span className="flex-1 truncate text-[11px] font-medium">Coffee with Abebe</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-border/70 bg-card/50 p-3">
+                <p className="text-[12px] font-semibold">This week</p>
+                <div className="mt-2 flex items-center gap-3">
+                  <svg viewBox="0 0 36 36" className="h-14 w-14 -rotate-90">
+                    <circle cx="18" cy="18" r="15" fill="none" className="stroke-muted" strokeWidth="4" />
+                    <circle cx="18" cy="18" r="15" fill="none" className="lp-grow stroke-primary" strokeWidth="4" strokeLinecap="round" strokeDasharray="94.2" strokeDashoffset="31" />
+                  </svg>
+                  <div>
+                    <p className="font-display text-xl font-semibold">14</p>
+                    <p className="text-[10px] text-muted-foreground">tasks done</p>
+                    <p className="text-[10px] font-medium text-emerald-500">+4 vs last week</p>
+                  </div>
+                </div>
+                <div className="mt-2.5 grid grid-cols-3 gap-1.5 text-center">
+                  {[["5d", "Streak"], ["6/7", "Active"], ["9d", "Best"]].map(([v, l]) => (
+                    <div key={l} className="rounded-lg border border-border/60 bg-background/40 py-1.5">
+                      <p className="text-[12px] font-semibold">{v}</p>
+                      <p className="text-[8px] text-muted-foreground">{l}</p>
+                    </div>
                   ))}
                 </div>
               </div>
             </div>
-          </div>
-        </div>
-      </div>
 
-      <div className="lp-float lp-float-2 absolute -right-4 -top-12 hidden w-60 rounded-2xl border border-border bg-card/95 p-3 text-left shadow-2xl backdrop-blur md:block lg:-right-16">
-        <div className="flex items-center gap-2">
-          <div className="grid h-7 w-7 place-items-center rounded-lg bg-primary text-primary-foreground">
-            <Bot className="h-4 w-4" />
+            <p className="mt-4 text-[11px] font-semibold">Pinned notes</p>
+            <div className="mt-2 grid grid-cols-3 gap-2">
+              {[
+                ["bg-note-yellow", "Call the insurer before Friday"],
+                ["bg-note-blue", "Ideas: landing hero, testimonials"],
+                ["bg-note-green", "Gym 6pm"],
+              ].map(([c, t]) => (
+                <div key={t} className={cn("h-16 rounded-xl p-2 text-[10px] font-medium text-black/75 shadow-note", c)}>{t}</div>
+              ))}
+            </div>
           </div>
-          <p className="text-xs font-semibold">Weekly review</p>
-        </div>
-        <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">You finished 14 of 18 tasks. Mornings are your best focus time, so try moving deep work before noon.</p>
-      </div>
-      <div className="lp-float lp-float-3 absolute -bottom-6 right-10 hidden items-center gap-2.5 rounded-2xl border border-border bg-card/95 px-3.5 py-2.5 text-left shadow-2xl backdrop-blur sm:flex">
-        <div className="grid h-8 w-8 place-items-center rounded-full bg-amber-500/15 text-amber-500">
-          <Bell className="h-4 w-4" />
-        </div>
-        <div>
-          <p className="text-xs font-semibold">Team sync in 15 min</p>
-          <p className="text-[10px] text-muted-foreground">Calendar · 10:30 AM</p>
         </div>
       </div>
     </div>
@@ -495,20 +542,44 @@ function Bento({ className, icon: Icon, title, text, children }: { className?: s
 
 function NotebookArt() {
   return (
-    <div className="rounded-2xl border border-border/70 bg-background/50 p-4">
-      <div className="mb-3 flex gap-1.5">
-        {["B", "I", "U", "H1", "List", "Table"].map((t) => (
-          <span key={t} className="rounded-md bg-muted px-2 py-0.5 text-[10px] font-semibold text-muted-foreground">{t}</span>
+    <div className="overflow-hidden rounded-2xl border border-border/70 bg-background/60">
+      {/* toolbar, like the real editor */}
+      <div className="flex items-center gap-1 border-b border-border/60 px-3 py-2 text-muted-foreground">
+        <span className="rounded-md border border-border/70 px-2 py-0.5 text-[10px]">Normal text</span>
+        {["B", "I", "U"].map((t) => (
+          <span key={t} className={cn("grid h-6 w-6 place-items-center rounded-md text-[11px]", t === "B" && "font-bold", t === "I" && "italic", t === "U" && "underline")}>{t}</span>
         ))}
+        <span className="mx-1 h-4 w-px bg-border" />
+        <span className="grid h-6 w-6 place-items-center rounded-md"><CheckCircle2 className="h-3.5 w-3.5" /></span>
+        <span className="grid h-6 w-6 place-items-center rounded-md text-[11px]">≡</span>
       </div>
-      <p className="font-display text-base font-semibold">Q2 planning</p>
-      <p className="mt-1 text-xs text-muted-foreground">Goals for the next three months, in priority order.</p>
-      <div className="mt-3 overflow-hidden rounded-lg border border-border/70 text-[11px]">
-        {[["Goal", "Owner", "Due"], ["Launch new site", "Me", "Apr 30"], ["Hire designer", "Lina", "May 15"]].map((r, i) => (
-          <div key={i} className={cn("grid grid-cols-3 border-b border-border/60 last:border-0", i === 0 && "bg-muted/60 font-semibold")}>
-            {r.map((c) => <span key={c} className="px-2.5 py-1.5">{c}</span>)}
-          </div>
-        ))}
+      {/* the page */}
+      <div className="px-5 py-4">
+        <p className="font-display text-lg font-semibold">Monday planning</p>
+        <p className="text-[9px] uppercase tracking-widest text-muted-foreground">Monday, Mar 9 · 2026</p>
+        <p className="mt-3 text-[13px] font-semibold">This week</p>
+        <ul className="mt-1.5 space-y-1.5 text-[12px]">
+          {[
+            ["Finish the client proposal", true],
+            ["Read 20 pages every evening", true],
+            ["Plan Sunday family lunch", false],
+          ].map(([t, done]) => (
+            <li key={t as string} className="flex items-center gap-2">
+              <span className={cn("grid h-3.5 w-3.5 place-items-center rounded border", done ? "border-primary bg-primary text-primary-foreground" : "border-muted-foreground/50")}>
+                {done && <Check className="h-2.5 w-2.5" />}
+              </span>
+              <span className={cn(done && "text-muted-foreground line-through")}>{t}</span>
+            </li>
+          ))}
+        </ul>
+        <p className="mt-3 text-[12px] leading-relaxed text-muted-foreground">
+          Mornings are for deep work. Keep afternoons for calls and errands.
+        </p>
+        <div className="mt-3 flex items-center gap-2 rounded-xl border border-border/70 bg-muted/30 px-3 py-2">
+          <span className="grid h-6 w-6 place-items-center rounded-full bg-primary/15 text-primary">▶</span>
+          <div className="h-1 flex-1 rounded-full bg-muted"><div className="h-full w-1/3 rounded-full bg-primary" /></div>
+          <span className="text-[10px] text-muted-foreground">Voice note · 0:42</span>
+        </div>
       </div>
     </div>
   );

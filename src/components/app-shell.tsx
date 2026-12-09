@@ -159,6 +159,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
         <div className="relative px-3">
           <button
+            data-tour="search"
             onClick={() => setSearchOpen(true)}
             className="group flex w-full items-center gap-2 rounded-xl border border-white/5 bg-white/[0.03] px-3 py-2 text-left text-sm text-muted-foreground shadow-sm transition hover:border-primary/30 hover:bg-white/[0.06] hover:text-foreground"
           >
@@ -168,7 +169,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </button>
         </div>
 
-        <nav className="relative mt-4 flex-1 space-y-1 overflow-y-auto px-3">
+        <nav data-tour="nav" className="relative mt-4 flex-1 space-y-1 overflow-y-auto px-3">
           {navItems
             .filter((item) => isVisible(item.to))
             .map(({ to, label, icon: Icon }) => {
