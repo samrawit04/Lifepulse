@@ -234,7 +234,7 @@ export function DailyQuestion({
   if (popup && (closed || tourLoading || !tourDone || (answeredToday && !continuing))) return null;
 
   // Answered or skipped today: a slim line so the answers are always one tap away
-  if ((answeredToday && !continuing) || (state.dismissed && !answeredToday)) {
+  if (!popup && ((answeredToday && !continuing) || (state.dismissed && !answeredToday))) {
     return (
       <>
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card/50 px-4 py-3 sm:mb-8">
