@@ -12,7 +12,7 @@ export function DailySlogan() {
   const { value, save, isLoading } = useUserSetting<Slogan>("slogan", NO_SLOGAN);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
-  const inputRef = useRef<HTMLInputElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
   const emojiBtnRef = useRef<HTMLButtonElement>(null);
   const [emojiOpen, setEmojiOpen] = useState(false);
 
@@ -43,9 +43,9 @@ export function DailySlogan() {
 
   return (
     <section className="slogan-card relative mb-6 overflow-hidden rounded-2xl p-px sm:mb-8">
-      <div className="relative flex items-center gap-4 rounded-[15px] bg-card/95 px-5 py-4 sm:px-6">
+      <div className="relative flex items-center gap-4 rounded-[15px] bg-card/95 px-4 py-4 sm:px-6">
         <div aria-hidden className="pointer-events-none absolute -right-10 -top-16 h-40 w-40 rounded-full bg-primary/15 blur-3xl" />
-        <span className="relative grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-primary to-emerald-600 text-primary-foreground shadow-md shadow-primary/30">
+        <span className={`relative ${editing ? "hidden self-start sm:grid" : "grid"} h-10 w-10 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-primary to-emerald-600 text-primary-foreground shadow-md shadow-primary/30`}>
           <Quote className="h-4 w-4 fill-current" />
         </span>
 
@@ -55,38 +55,56 @@ export function DailySlogan() {
               e.preventDefault();
               commit();
             }}
-            className="relative flex min-w-0 flex-1 flex-wrap items-center gap-2"
+            className="relative flex min-w-0 flex-1 flex-col gap-2.5"
           >
-            <input
-              ref={inputRef}
-              autoFocus
-              value={draft}
-              maxLength={MAX}
-              onChange={(e) => setDraft(e.target.value)}
-              onKeyDown={(e) => e.key === "Escape" && setEditing(false)}
-              placeholder="Write the words you want to live by today… ✨"
-              className="h-10 min-w-0 flex-1 rounded-xl border border-border bg-background/70 px-3 text-[15px] text-foreground placeholder:text-muted-foreground focus:border-primary/50 focus:outline-none focus:ring-2 focus:ring-primary/20"
-              style={{ fontFamily: "Georgia, 'Iowan Old Style', serif" }}
-            />
-            <button
-              ref={emojiBtnRef}
-              type="button"
-              onClick={() => setEmojiOpen((o) => !o)}
-              className="grid h-10 w-10 place-items-center rounded-xl border border-border bg-background/70 text-muted-foreground transition hover:border-primary/50 hover:text-primary"
-              aria-label="Add emoji"
-              title="Add emoji"
-            >
-              <Smile className="h-4 w-4" />
-            </button>
-            {emojiOpen && emojiBtnRef.current && (
-              <EmojiPicker anchorEl={emojiBtnRef.current} onSelect={insertEmoji} onClose={() => setEmojiOpen(false)} />
-            )}
-            <button type="submit" className="h-10 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground hover:bg-primary/90">
-              Save
-            </button>
-            <button type="button" onClick={() => setEditing(false)} className="h-10 rounded-xl px-2 text-sm text-muted-foreground hover:text-foreground">
-              Cancel
-            </button>
+            <span className="text-[10px] font-bold uppercase tracking-[0.25em] text-primary">My slogan</span>
+            <div className="relative">
+              <textarea
+                ref={inputRef}
+                autoFocus
+                rows={2}
+                value={draft}
+                maxLength={MAX}
+                onChange={(e) => setDraft(e.target.value.replace(/\n/g, " "))}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") setEditing(false);
+                  // Enter saves; the slogan is a single line
+                  if (e.key === "Enter" && !e.shiftKey) {
+                    e.preventDefault();
+                    commit();
+                  }
+                }}
+                placeholder="Write the words you want to live by today… ✨"
+                className="block min-h-[104px] w-full resize-none rounded-xl sm:min-h-0 border border-border bg-background/70 px-3.5 py-2.5 pb-6 text-base leading-relaxed text-foreground placeholder:text-muted-foreground focus:border-primary/50 focus:outline-none focus:ring-2 focus:ring-primary/20"
+                style={{ fontFamily: "Georgia, 'Iowan Old Style', serif" }}
+              />
+              <span className="pointer-events-none absolute bottom-2 right-3 text-[10px] tabular-nums text-muted-foreground">
+                {draft.length}/{MAX}
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                ref={emojiBtnRef}
+                type="button"
+                onClick={() => setEmojiOpen((o) => !o)}
+                className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-border bg-background/70 text-muted-foreground transition hover:border-primary/50 hover:text-primary"
+                aria-label="Add emoji"
+                title="Add emoji"
+              >
+                <Smile className="h-4 w-4" />
+              </button>
+              {emojiOpen && emojiBtnRef.current && (
+                <EmojiPicker anchorEl={emojiBtnRef.current} onSelect={insertEmoji} onClose={() => setEmojiOpen(false)} />
+              )}
+              <div className="ml-auto flex items-center gap-1">
+                <button type="button" onClick={() => setEditing(false)} className="h-10 rounded-xl px-3 text-sm text-muted-foreground hover:text-foreground">
+                  Cancel
+                </button>
+                <button type="submit" className="h-10 rounded-xl bg-primary px-5 text-sm font-semibold text-primary-foreground hover:bg-primary/90">
+                  Save
+                </button>
+              </div>
+            </div>
           </form>
         ) : value.text ? (
           <button onClick={startEdit} className="group relative min-w-0 flex-1 text-left" title="Change your slogan">
