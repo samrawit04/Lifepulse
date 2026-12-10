@@ -1,6 +1,23 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Loader2, Pencil, Plus, Trash2, X } from "lucide-react";
+import { ArrowDownToLine, ArrowUpToLine, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Loader2, MoreHorizontal, Pencil, Plus, Trash2, X } from "lucide-react";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { toast } from "sonner";
 import type { VideoInfo } from "@/lib/music-player-context";
 import { useUserSetting } from "@/hooks/use-user-setting";
@@ -244,7 +261,7 @@ function Scroller({ children }: { children: ReactNode }) {
   );
 }
 
-function TopicRow({ section, apiKey, onEdit, ...card }: { section: WatchSection; apiKey: string; onEdit: () => void } & CardProps) {
+function TopicRow({ section, apiKey, onEdit, menu, ...card }: { section: WatchSection; apiKey: string; onEdit: () => void; menu?: ReactNode } & CardProps) {
   const { ref, inView } = useInView<HTMLDivElement>();
   const q = useInfiniteQuery({
     queryKey: ["watch-mixed-row", keywordOfTheDay(section), section.long ?? false, section.music ?? false],
@@ -281,13 +298,7 @@ function TopicRow({ section, apiKey, onEdit, ...card }: { section: WatchSection;
               More
             </Button>
           )}
-          <button
-            onClick={onEdit}
-            title={`Edit "${section.title}"`}
-            className="rounded-lg p-1.5 text-muted-foreground transition hover:bg-primary/10 hover:text-primary"
-          >
-            <Pencil className="h-3.5 w-3.5" />
-          </button>
+          {menu}
         </div>
       </div>
 
@@ -474,14 +485,19 @@ function TopicDialog({
 
 /** Netflix-style discovery: one mixed row per topic. */
 export function Discover({ apiKey, ...card }: { apiKey: string } & CardProps) {
-  const { sections, hasSaved, save } = useWatchSections();
+  const { sections, hasSaved, save: saveSections } = useWatchSections();
   const { value: reordered, isLoading: orderLoading, save: markReordered } = useUserSetting<boolean>("watch-sections-reordered", false);
+  // Any change the user makes is their own order: never re-sort it afterwards
+  const save = (next: WatchSection[]) => {
+    saveSections(next);
+    if (!reordered) markReordered(true);
+  };
 
   // One time: put Documentaries, Entertainment, Learning, Podcasts, Music first for people who already saved topics
   useEffect(() => {
     if (orderLoading || reordered || !hasSaved) return;
     const sorted = [...sections].map((s, i) => ({ s, i })).sort((a, b) => rankOf(a.s) - rankOf(b.s) || a.i - b.i).map((x) => x.s);
-    if (sorted.some((s, i) => s.id !== sections[i].id)) save(sorted);
+    if (sorted.some((s, i) => s.id !== sections[i].id)) saveSections(sorted);
     markReordered(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [orderLoading, reordered, hasSaved]);
@@ -502,14 +518,19 @@ export function Discover({ apiKey, ...card }: { apiKey: string } & CardProps) {
     if (s) toast.success(`Removed "${s.title}"`);
   };
 
-  const move = (id: string, dir: -1 | 1) => {
+  // Move a topic to a new position in the list
+  const moveTo = (id: string, to: number) => {
     const i = sections.findIndex((x) => x.id === id);
-    const j = i + dir;
-    if (i < 0 || j < 0 || j >= sections.length) return;
+    if (i < 0) return;
+    const j = Math.max(0, Math.min(sections.length - 1, to));
+    if (i === j) return;
     const next = [...sections];
-    [next[i], next[j]] = [next[j], next[i]];
+    const [item] = next.splice(i, 1);
+    next.splice(j, 0, item);
     save(next);
   };
+  const [confirmDelete, setConfirmDelete] = useState<WatchSection | null>(null);
+  const itemCls = "gap-2 text-sm";
 
   return (
     <div className="space-y-8">
@@ -525,19 +546,74 @@ export function Discover({ apiKey, ...card }: { apiKey: string } & CardProps) {
         </div>
       )}
 
-      {sections.map((s, idx) => (
-        <div key={s.id} className="group/topic relative">
-          <TopicRow section={s} apiKey={apiKey} onEdit={() => setEditing(s)} {...card} />
-          <div className="absolute -left-1 top-1 hidden -translate-x-full flex-col gap-0.5 xl:group-hover/topic:flex">
-            <button disabled={idx === 0} onClick={() => move(s.id, -1)} title="Move up" className="rounded p-0.5 text-muted-foreground hover:text-foreground disabled:opacity-30">
-              <ChevronUp className="h-3.5 w-3.5" />
-            </button>
-            <button disabled={idx === sections.length - 1} onClick={() => move(s.id, 1)} title="Move down" className="rounded p-0.5 text-muted-foreground hover:text-foreground disabled:opacity-30">
-              <ChevronDown className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        </div>
-      ))}
+      {sections.map((s, idx) => {
+        const first = idx === 0;
+        const last = idx === sections.length - 1;
+        return (
+          <TopicRow
+            key={s.id}
+            section={s}
+            apiKey={apiKey}
+            onEdit={() => setEditing(s)}
+            {...card}
+            menu={
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button
+                    title={`Options for "${s.title}"`}
+                    aria-label={`Options for ${s.title}`}
+                    className="rounded-lg p-1.5 text-muted-foreground transition hover:bg-primary/10 hover:text-primary"
+                  >
+                    <MoreHorizontal className="h-4 w-4" />
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-48">
+                  <DropdownMenuItem className={itemCls} disabled={first} onSelect={() => moveTo(s.id, 0)}>
+                    <ArrowUpToLine className="h-4 w-4" /> Move to top
+                  </DropdownMenuItem>
+                  <DropdownMenuItem className={itemCls} disabled={first} onSelect={() => moveTo(s.id, idx - 1)}>
+                    <ChevronUp className="h-4 w-4" /> Move up
+                  </DropdownMenuItem>
+                  <DropdownMenuItem className={itemCls} disabled={last} onSelect={() => moveTo(s.id, idx + 1)}>
+                    <ChevronDown className="h-4 w-4" /> Move down
+                  </DropdownMenuItem>
+                  <DropdownMenuItem className={itemCls} disabled={last} onSelect={() => moveTo(s.id, sections.length - 1)}>
+                    <ArrowDownToLine className="h-4 w-4" /> Move to bottom
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem className={itemCls} onSelect={() => setEditing(s)}>
+                    <Pencil className="h-4 w-4" /> Edit topic
+                  </DropdownMenuItem>
+                  <DropdownMenuItem className={`${itemCls} text-destructive focus:text-destructive`} onSelect={() => setConfirmDelete(s)}>
+                    <Trash2 className="h-4 w-4" /> Delete topic
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            }
+          />
+        );
+      })}
+
+      <AlertDialog open={!!confirmDelete} onOpenChange={(o) => !o && setConfirmDelete(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete "{confirmDelete?.title}"?</AlertDialogTitle>
+            <AlertDialogDescription>This removes the topic and its keywords from your Watch page. You can add it again later.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              onClick={() => {
+                if (confirmDelete) remove(confirmDelete.id);
+                setConfirmDelete(null);
+              }}
+            >
+              Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <TopicDialog
         section={editing ?? null}
