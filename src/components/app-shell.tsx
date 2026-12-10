@@ -102,7 +102,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
       )}
       {!open && (
-        <div className="fixed inset-x-4 top-3 z-50 flex items-center justify-between gap-2 pointer-events-none">
+        <div className="fixed inset-x-0 top-0 z-50 flex h-12 items-center justify-between gap-2 border-b border-border/60 bg-background/90 px-4 shadow-sm backdrop-blur-xl pointer-events-none lg:inset-x-4 lg:top-3 lg:h-auto lg:border-0 lg:bg-transparent lg:px-0 lg:shadow-none lg:backdrop-blur-none">
           <button
             onClick={() => setOpen(true)}
             aria-label="Show sidebar"
