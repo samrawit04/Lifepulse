@@ -1,14 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { createContext, useContext, useMemo, useState } from "react";
 import {
-  CheckSquare,
   Plus,
   Trash2,
   Loader2,
   GripVertical,
   Calendar,
-  LayoutGrid,
-  List,
   CheckCircle2,
   Clock,
   CalendarDays,
@@ -63,7 +60,6 @@ function TasksPage() {
   const [startTime, setStartTime] = useState("");
   const [endTime, setEndTime] = useState("");
   const [pinned, setPinned] = useState(false);
-  const [viewMode, setViewMode] = useState<"board" | "list">("board");
   const [mode, setMode] = useState<"tasks" | "plan">("tasks");
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [targetColumn, setTargetColumn] = useState<ColumnId>("backlog");
@@ -355,24 +351,6 @@ function TasksPage() {
           >
             <Plus className="h-3.5 w-3.5" /> New Task
           </Button>
-          <div className="flex items-center gap-1 rounded-xl border bg-card p-1 shadow-soft">
-            <Button
-              variant={viewMode === "board" ? "default" : "ghost"}
-              size="sm"
-              onClick={() => setViewMode("board")}
-              className={cn("h-8 gap-1.5 text-xs font-medium", viewMode === "board" && "bg-lagoon text-cream")}
-            >
-              <LayoutGrid className="h-3.5 w-3.5" /> Board
-            </Button>
-            <Button
-              variant={viewMode === "list" ? "default" : "ghost"}
-              size="sm"
-              onClick={() => setViewMode("list")}
-              className={cn("h-8 gap-1.5 text-xs font-medium", viewMode === "list" && "bg-lagoon text-cream")}
-            >
-              <List className="h-3.5 w-3.5" /> List
-            </Button>
-          </div>
           </>
           )}
         </div>
@@ -390,7 +368,7 @@ function TasksPage() {
               <div key={i} className="h-96 rounded-2xl border bg-card p-4 animate-skeleton" />
             ))}
           </div>
-        ) : viewMode === "board" ? (
+        ) : (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-start">
             <KanbanColumn
               columnId="backlog"
@@ -446,80 +424,6 @@ function TasksPage() {
               onEdit={openEditModal}
               onTogglePin={togglePin}
             />
-          </div>
-        ) : (
-          <div className="mx-auto max-w-3xl space-y-6">
-            {backlogTasks.length === 0 && todayTasks.length === 0 && doneTasks.length === 0 && (
-              <div className="rounded-2xl border bg-card p-10 text-center text-muted-foreground">
-                A quiet list. Add your first task above.
-              </div>
-            )}
-
-            {todayTasks.length > 0 && (
-              <div>
-                <h2 className="mb-2 text-sm font-semibold text-primary flex items-center gap-1.5">
-                  <CalendarDays className="h-4 w-4" /> Active ({todayTasks.length})
-                </h2>
-                <div className="space-y-2">
-                  {todayTasks.map((t) => (
-                    <TaskCard
-                      key={t.id}
-                      task={t}
-                      isDragging={draggedItemId === t.id}
-                      onDragStart={handleDragStart}
-                      onToggle={() => toggleTask(t)}
-                      onDelete={() => setConfirmDeleteId(t.id)}
-                      onEdit={() => openEditModal(t)}
-                      onTogglePin={() => togglePin(t)}
-                    />
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {backlogTasks.length > 0 && (
-              <div>
-                <h2 className="mb-2 text-sm font-semibold text-lagoon flex items-center gap-1.5">
-                  <Clock className="h-4 w-4" /> Backlog ({backlogTasks.length})
-                </h2>
-                <div className="space-y-2">
-                  {backlogTasks.map((t) => (
-                    <TaskCard
-                      key={t.id}
-                      task={t}
-                      isDragging={draggedItemId === t.id}
-                      onDragStart={handleDragStart}
-                      onToggle={() => toggleTask(t)}
-                      onDelete={() => setConfirmDeleteId(t.id)}
-                      onEdit={() => openEditModal(t)}
-                      onTogglePin={() => togglePin(t)}
-                    />
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {doneTasks.length > 0 && (
-              <div>
-                <h2 className="mb-2 text-sm font-semibold text-emerald-600 flex items-center gap-1.5">
-                  <CheckCircle2 className="h-4 w-4" /> Completed ({doneTasks.length})
-                </h2>
-                <div className="space-y-2">
-                  {doneTasks.map((t) => (
-                    <TaskCard
-                      key={t.id}
-                      task={t}
-                      isDragging={draggedItemId === t.id}
-                      onDragStart={handleDragStart}
-                      onToggle={() => toggleTask(t)}
-                      onDelete={() => setConfirmDeleteId(t.id)}
-                      onEdit={() => openEditModal(t)}
-                      onTogglePin={() => togglePin(t)}
-                    />
-                  ))}
-                </div>
-              </div>
-            )}
           </div>
         )}
       </div>
