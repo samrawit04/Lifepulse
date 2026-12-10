@@ -74,7 +74,7 @@ export function DailySlogan() {
                     commit();
                   }
                 }}
-                placeholder="Write the words you want to live by today… ✨"
+                placeholder="Write the words you want to live by today… "
                 className="block min-h-[104px] w-full resize-none rounded-xl sm:min-h-0 border border-border bg-background/70 px-3.5 py-2.5 pb-6 text-base leading-relaxed text-foreground placeholder:text-muted-foreground focus:border-primary/50 focus:outline-none focus:ring-2 focus:ring-primary/20"
                 style={{ fontFamily: "Georgia, 'Iowan Old Style', serif" }}
               />
