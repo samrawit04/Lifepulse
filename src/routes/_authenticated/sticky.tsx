@@ -1,7 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pin, Trash2, Plus, ZoomIn, ZoomOut, Maximize, MousePointerClick } from "lucide-react";
-import { LifeRulesPanel } from "@/components/life-rules";
 import { useUserSetting } from "@/hooks/use-user-setting";
 import { useCreateItem, useDeleteItem, useItems, useUpdateItem } from "@/hooks/use-lifeos";
 import { NOTE_COLORS, noteColor, noteGradient, type Item } from "@/lib/lifeos-types";
@@ -196,10 +195,6 @@ function StickyBoard() {
           </div>
         </header>
 
-        {/* Life rules: always pinned in the top-left corner of the board */}
-        <div className="pointer-events-none absolute left-3 top-16 z-20 sm:left-5 sm:top-[72px]">
-          <LifeRulesPanel />
-        </div>
 
         {/* Scrollable board with native scrollbars */}
         <div
