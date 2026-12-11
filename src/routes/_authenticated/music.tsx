@@ -24,7 +24,7 @@ import {
   Loader2,
   ArrowLeft,
 } from "lucide-react";
-import { cn } from "@/lib/utils";
+import { cn, decodeHtml } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/music")({
   component: MusicPage,
@@ -199,8 +199,7 @@ function VideoCard({
         <div className="min-w-0 flex-1">
           <h3
             className={cn("line-clamp-2 text-sm font-medium leading-snug", isActive ? "text-primary font-semibold" : "text-foreground")}
-            dangerouslySetInnerHTML={{ __html: video.title }}
-          />
+           >{decodeHtml(video.title)}</h3>
           <p className="mt-1 truncate text-xs text-muted-foreground">{video.channelName}</p>
         </div>
         <AddToPlaylistButton video={video} playlists={playlists} onAdd={onAdd} />
@@ -224,7 +223,8 @@ function MusicPage() {
   const [showPlaylists, setShowPlaylists] = useState(false);
   const contentRef = useRef<HTMLDivElement>(null);
 
-  const youtubeApiKey = import.meta.env.VITE_YOUTUBE_API_KEY || "";
+  // YouTube calls go through our backend, which keeps the API key private
+  const youtubeApiKey = "server";
 
   useEffect(() => {
     loadPlaylists();
@@ -313,7 +313,7 @@ function MusicPage() {
           durationSeconds: 0,
         };
         if (youtubeApiKey) {
-          const res = await fetch(`https://www.googleapis.com/youtube/v3/videos?part=snippet&id=${id}&key=${youtubeApiKey}`);
+          const res = await apiClient.rawFetch(`/api/youtube/videos?part=snippet&id=${encodeURIComponent(id)}`);
           const item = res.ok ? (await res.json()).items?.[0] : null;
           if (item) video = toVideoInfo(id, item.snippet);
         }
@@ -325,8 +325,8 @@ function MusicPage() {
         toast.error("Set VITE_YOUTUBE_API_KEY to enable search.");
         return;
       }
-      const res = await fetch(
-        `https://www.googleapis.com/youtube/v3/search?part=snippet&q=${encodeURIComponent(q)}&type=video&videoEmbeddable=true&key=${youtubeApiKey}&maxResults=20`
+      const res = await apiClient.rawFetch(
+        `/api/youtube/search?part=snippet&q=${encodeURIComponent(q)}&type=video&videoEmbeddable=true&maxResults=20`
       );
       if (!res.ok) throw new Error();
       const data = await res.json();
@@ -483,7 +483,7 @@ function MusicPage() {
               <div id="music-player-slot" className="relative aspect-video w-full overflow-hidden rounded-2xl border border-white/10 bg-black shadow-2xl" />
               <div className="mt-3 flex flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0 flex-1">
-                  <h2 className="line-clamp-2 text-base font-semibold leading-snug text-foreground sm:text-lg" dangerouslySetInnerHTML={{ __html: currentVideo.title }} />
+                  <h2 className="line-clamp-2 text-base font-semibold leading-snug text-foreground sm:text-lg">{decodeHtml(currentVideo.title)}</h2>
                   <p className="mt-0.5 text-xs text-muted-foreground">{currentVideo.channelName}</p>
                 </div>
                 <div className="flex items-center gap-2">
@@ -534,7 +534,7 @@ function MusicPage() {
                       <button onClick={() => playAt(index)} className="group flex w-full items-center gap-2.5 rounded-xl p-1.5 text-left transition hover:bg-white/5">
                         <img src={v.thumbnail} alt="" loading="lazy" className="h-14 w-24 shrink-0 rounded-lg bg-black object-cover" />
                         <span className="min-w-0 flex-1">
-                          <span className="line-clamp-2 text-xs font-medium leading-snug text-foreground" dangerouslySetInnerHTML={{ __html: v.title }} />
+                          <span className="line-clamp-2 text-xs font-medium leading-snug text-foreground">{decodeHtml(v.title)}</span>
                           <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">{v.channelName}</span>
                         </span>
                       </button>
@@ -674,7 +674,7 @@ function MusicPage() {
                         >
                           <img src={item.thumbnail} alt="" loading="lazy" className="h-11 w-[4.5rem] shrink-0 rounded-lg bg-black object-cover" />
                           <div className="min-w-0 flex-1">
-                            <p className={cn("line-clamp-2 text-xs font-medium leading-snug", active ? "text-primary" : "text-foreground")} dangerouslySetInnerHTML={{ __html: item.title }} />
+                            <p className={cn("line-clamp-2 text-xs font-medium leading-snug", active ? "text-primary" : "text-foreground")}>{decodeHtml(item.title)}</p>
                             <p className="truncate text-[11px] text-muted-foreground">{item.channelName}</p>
                           </div>
                           <div className="flex items-center opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100">

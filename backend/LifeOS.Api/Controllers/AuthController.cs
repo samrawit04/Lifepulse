@@ -4,6 +4,7 @@ using LifeOS.Api.Models;
 using LifeOS.Api.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 
 namespace LifeOS.Api.Controllers;
@@ -13,6 +14,7 @@ namespace LifeOS.Api.Controllers;
 public class AuthController(AppDbContext db, TokenService tokenService, GoogleAuthService googleAuth, IConfiguration config) : ControllerBase
 {
     // ── POST /api/auth/register ─────────────────────────────────────────────
+    [EnableRateLimiting("auth")]
     [HttpPost("register")]
     public async Task<ActionResult<AuthResponse>> Register([FromBody] RegisterRequest req)
     {
@@ -34,6 +36,7 @@ public class AuthController(AppDbContext db, TokenService tokenService, GoogleAu
     }
 
     // ── POST /api/auth/login ────────────────────────────────────────────────
+    [EnableRateLimiting("auth")]
     [HttpPost("login")]
     public async Task<ActionResult<AuthResponse>> Login([FromBody] LoginRequest req)
     {
@@ -114,6 +117,7 @@ public class AuthController(AppDbContext db, TokenService tokenService, GoogleAu
     }
 
     // ── GET /api/auth/google ─────────────────────────────────────────────────
+    [EnableRateLimiting("auth")]
     [HttpGet("google")]
     public IActionResult GoogleLogin()
     {
@@ -124,6 +128,7 @@ public class AuthController(AppDbContext db, TokenService tokenService, GoogleAu
     }
 
     // ── GET /api/auth/google/callback ────────────────────────────────────────
+    [EnableRateLimiting("auth")]
     [HttpGet("google/callback")]
     public async Task<IActionResult> GoogleCallback([FromQuery] string code, [FromQuery] string? state)
     {

@@ -1,4 +1,5 @@
 import type { VideoInfo } from "@/lib/music-player-context";
+import { apiClient } from "@/integrations/api/client";
 
 const NOISE = /\b(official|video|audio|lyrics?|lyric video|music video|hd|4k|full|episode|ep|feat|ft|remastered|visualizer)\b/gi;
 
@@ -20,18 +21,15 @@ function similarQuery(video: VideoInfo) {
  * (YouTube's own related-videos search was retired, so we search by topic).
  */
 export async function fetchSimilarVideos(video: VideoInfo, exclude: Set<string>): Promise<VideoInfo[]> {
-  const key = import.meta.env.VITE_YOUTUBE_API_KEY as string | undefined;
-  if (!key) return [];
   const params = new URLSearchParams({
     part: "snippet",
     type: "video",
     videoEmbeddable: "true",
     maxResults: "15",
     q: similarQuery(video),
-    key,
   });
   try {
-    const res = await fetch(`https://www.googleapis.com/youtube/v3/search?${params}`);
+    const res = await apiClient.rawFetch(`/api/youtube/search?${params}`);
     if (!res.ok) return [];
     const data = await res.json();
     const out: VideoInfo[] = [];

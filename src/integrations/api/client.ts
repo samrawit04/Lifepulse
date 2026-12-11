@@ -141,6 +141,16 @@ class ApiClient {
     return null;
   }
 
+  /**
+   * A signed-in request that returns the raw Response (for streaming and
+   * pass-through APIs like the AI assistant and YouTube search).
+   */
+  async rawFetch(endpoint: string, options: RequestInit = {}): Promise<Response> {
+    const headers = new Headers(options.headers);
+    if (this.token) headers.set("Authorization", `Bearer ${this.token}`);
+    return fetch(`${this.baseUrl}${endpoint}`, { ...options, headers });
+  }
+
   private async request<T>(
     endpoint: string,
     options: RequestInit = {}
