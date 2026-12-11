@@ -32,6 +32,7 @@ import {
   type Income,
 } from "@/hooks/use-money";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   usePlannedPurchases,
   useCreatePlannedPurchase,
@@ -1405,11 +1406,15 @@ function PlannedTab({
 
 // ─── Category picker (built-in + custom categories) ─────────────────────────
 
+const NEW_CATEGORY = "__new__";
+
+/** Category dropdown, with an option to add your own category. */
 function CategoryPicker({ value, onChange }: { value: string; onChange: (c: string) => void }) {
   const { categories, customCategories, addCategory, removeCategory } = useExpenseUi();
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState("");
   const list = categories.includes(value) || !value ? categories : [...categories, value];
+  const isCustom = customCategories.includes(value);
 
   const submit = () => {
     const created = addCategory(draft);
@@ -1417,74 +1422,75 @@ function CategoryPicker({ value, onChange }: { value: string; onChange: (c: stri
     setDraft("");
     setAdding(false);
   };
+  const cancel = () => {
+    setDraft("");
+    setAdding(false);
+  };
+
+  if (adding) {
+    return (
+      <div className="flex items-center gap-2">
+        <Input
+          autoFocus
+          value={draft}
+          maxLength={40}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              submit();
+            } else if (e.key === "Escape") cancel();
+          }}
+          placeholder="New category name"
+          className="h-10 flex-1 border-primary/40 bg-white/[0.03] text-sm"
+        />
+        <Button type="button" size="icon" onClick={submit} disabled={!draft.trim()} className="h-10 w-10 shrink-0" title="Add category">
+          <Check className="h-4 w-4" />
+        </Button>
+        <Button type="button" size="icon" variant="ghost" onClick={cancel} className="h-10 w-10 shrink-0" title="Cancel">
+          <X className="h-4 w-4" />
+        </Button>
+      </div>
+    );
+  }
 
   return (
-    <div className="flex flex-wrap gap-2">
-      {list.map((c) => {
-        const isCustom = customCategories.includes(c);
-        const selected = value === c;
-        return (
-          <span
-            key={c}
-            className={cn(
-              "group/chip flex items-center rounded-full border text-xs transition",
-              selected ? "border-primary/50 bg-primary/15 text-foreground" : "border-white/10 bg-white/[0.03] text-muted-foreground hover:text-foreground"
-            )}
-          >
-            <button type="button" onClick={() => onChange(c)} className={cn("py-1.5 pl-3", isCustom ? "pr-1.5" : "pr-3")}>
+    <div className="flex items-center gap-2">
+      <Select
+        value={value || undefined}
+        onValueChange={(v) => (v === NEW_CATEGORY ? setAdding(true) : onChange(v))}
+      >
+        <SelectTrigger className="h-10 flex-1 border-white/10 bg-white/[0.03] text-sm">
+          <SelectValue placeholder="Choose a category" />
+        </SelectTrigger>
+        <SelectContent className="max-h-72">
+          {list.map((c) => (
+            <SelectItem key={c} value={c}>
               {c}
-            </button>
-            {isCustom && (
-              <button
-                type="button"
-                onClick={() => {
-                  removeCategory(c);
-                  if (selected) onChange(categories[0]);
-                }}
-                className="mr-1.5 rounded-full p-0.5 text-muted-foreground/60 hover:bg-destructive/10 hover:text-destructive sm:opacity-0 sm:group-hover/chip:opacity-100"
-                title={`Remove "${c}"`}
-              >
-                <X className="h-3 w-3" />
-              </button>
-            )}
-          </span>
-        );
-      })}
-
-      {adding ? (
-        <span className="flex items-center gap-1 rounded-full border border-primary/40 bg-background px-2 py-0.5">
-          <input
-            autoFocus
-            value={draft}
-            maxLength={40}
-            onChange={(e) => setDraft(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                submit();
-              } else if (e.key === "Escape") {
-                setDraft("");
-                setAdding(false);
-              }
-            }}
-            placeholder="New category"
-            className="w-28 bg-transparent px-1 py-1 text-xs text-foreground placeholder:text-muted-foreground/60 focus:outline-none"
-          />
-          <button type="button" onClick={submit} className="rounded-full p-0.5 text-primary hover:bg-primary/10" title="Add">
-            <Check className="h-3.5 w-3.5" />
-          </button>
-          <button type="button" onClick={() => { setDraft(""); setAdding(false); }} className="rounded-full p-0.5 text-muted-foreground hover:text-foreground" title="Cancel">
-            <X className="h-3.5 w-3.5" />
-          </button>
-        </span>
-      ) : (
-        <button
+            </SelectItem>
+          ))}
+          <SelectSeparator />
+          <SelectItem value={NEW_CATEGORY} className="text-primary focus:text-primary">
+            <span className="flex items-center gap-1.5">
+              <Plus className="h-3.5 w-3.5" /> New category
+            </span>
+          </SelectItem>
+        </SelectContent>
+      </Select>
+      {isCustom && (
+        <Button
           type="button"
-          onClick={() => setAdding(true)}
-          className="flex items-center gap-1 rounded-full border border-dashed border-white/20 px-3 py-1.5 text-xs text-muted-foreground transition hover:border-primary/50 hover:text-primary"
+          size="icon"
+          variant="ghost"
+          onClick={() => {
+            removeCategory(value);
+            onChange(categories.find((c) => c !== value) ?? "");
+          }}
+          className="h-10 w-10 shrink-0 text-muted-foreground hover:text-destructive"
+          title={`Remove "${value}" from your categories`}
         >
-          <Plus className="h-3.5 w-3.5" /> Add category
-        </button>
+          <Trash2 className="h-4 w-4" />
+        </Button>
       )}
     </div>
   );

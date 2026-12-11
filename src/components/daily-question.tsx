@@ -190,7 +190,12 @@ export function DailyQuestion({
     setAnswer("");
   };
 
-  const dismiss = () => saveState({ ...state, dismissed: true });
+  const dismiss = () => {
+    // Close the card, including an extra "answer another" card
+    setContinuing(false);
+    setAnswer("");
+    if (!answeredToday) saveState({ ...state, dismissed: true });
+  };
   const closePopup = () => {
     popupClosedThisLoad = true;
     setClosed(true);
