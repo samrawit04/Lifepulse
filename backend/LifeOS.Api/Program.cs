@@ -83,7 +83,7 @@ builder.Services.AddCors(opt =>
 builder.Services.Configure<ForwardedHeadersOptions>(opt =>
 {
     opt.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
-    opt.KnownNetworks.Clear();
+    opt.KnownIPNetworks.Clear();
     opt.KnownProxies.Clear();
 });
 
