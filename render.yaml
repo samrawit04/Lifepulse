@@ -26,3 +26,20 @@ services:
       # Render dashboard (kept out of the repo).
       - key: Admin__Emails
         sync: false
+      # Websites allowed to call the API (your Vercel address, no trailing slash).
+      # Add more with Cors__AllowedOrigins__1, __2 ...
+      - key: Cors__AllowedOrigins__0
+        sync: false
+      # API keys used only by the server (never by the browser)
+      - key: Gemini__ApiKey
+        sync: false
+      - key: Gemini__DailyLimitPerUser
+        value: "50"
+      - key: YouTube__ApiKey
+        sync: false
+      - key: Cloudinary__CloudName
+        sync: false
+      - key: Cloudinary__ApiKey
+        sync: false
+      - key: Cloudinary__ApiSecret
+        sync: false

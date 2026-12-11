@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { apiClient } from "@/integrations/api/client";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { ArrowDownToLine, ArrowUpToLine, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Loader2, MoreHorizontal, Pencil, Plus, Trash2, X } from "lucide-react";
 import {
@@ -21,7 +22,7 @@ import {
 import { toast } from "sonner";
 import type { VideoInfo } from "@/lib/music-player-context";
 import { useUserSetting } from "@/hooks/use-user-setting";
-import { cn } from "@/lib/utils";
+import { cn, decodeHtml } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -130,13 +131,13 @@ async function searchYouTube(apiKey: string, q: string, sec: WatchSection, max: 
     q,
     safeSearch: "moderate",
     videoEmbeddable: "true",
-    key: apiKey,
   });
   if (sec.long) params.set("videoDuration", "long");
   if (sec.music) params.set("videoCategoryId", "10");
   if (pageToken) params.set("pageToken", pageToken);
 
-  const res = await fetch(`https://www.googleapis.com/youtube/v3/search?${params}`);
+  // Through our backend, which holds the YouTube key and shares cached results
+  const res = await apiClient.rawFetch(`/api/youtube/search?${params}`);
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
     const reason = err?.error?.errors?.[0]?.reason;
@@ -229,7 +230,7 @@ function RowCard({ video, active, onPlay, actions }: { video: VideoInfo; active:
           </div>
         )}
       </div>
-      <p className="mt-2 line-clamp-2 text-sm font-medium leading-snug text-foreground" dangerouslySetInnerHTML={{ __html: video.title }} />
+      <p className="mt-2 line-clamp-2 text-sm font-medium leading-snug text-foreground">{decodeHtml(video.title)}</p>
       <p className="mt-0.5 truncate text-xs text-muted-foreground">{video.channelName}</p>
     </div>
   );

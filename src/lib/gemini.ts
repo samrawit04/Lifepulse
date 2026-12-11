@@ -1,8 +1,8 @@
 import { differenceInCalendarDays, format, startOfDay, subDays } from "date-fns";
+import { apiClient } from "@/integrations/api/client";
 import type { Item, Expense } from "@/lib/lifeos-types";
 import { notebookPlainText } from "@/lib/notebook-content";
 
-const API_KEY = import.meta.env.VITE_GEMINI_API_KEY as string | undefined;
 
 export type ChatMessage = {
   role: "user" | "model";
@@ -269,10 +269,6 @@ export async function streamGemini(
   onText: (textSoFar: string) => void,
   signal?: AbortSignal
 ): Promise<string> {
-  if (!API_KEY) {
-    throw new Error("VITE_GEMINI_API_KEY is not set. Please add it to your .env file and restart the dev server.");
-  }
-
   const contents = history.slice(-MAX_TURNS_SENT).map((msg) => ({ role: msg.role, parts: [{ text: msg.text }] }));
   let lastError: Error | null = null;
   let quotaHit = false;
@@ -303,7 +299,7 @@ export async function streamGemini(
   }
 
   if (quotaHit) throw new Error(QUOTA_MESSAGE);
-  throw lastError ?? new Error("Gemini request failed. Check VITE_GEMINI_API_KEY in your .env.");
+  throw lastError ?? new Error("The AI assistant couldn't answer right now. Please try again in a moment.");
 }
 
 class ThinkingConfigRejected extends Error {}
@@ -327,10 +323,10 @@ async function streamFromModel(
   }, FIRST_TOKEN_TIMEOUT_MS);
 
   try {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse&key=${API_KEY}`;
+    // Goes through our backend, which holds the Gemini key (it never reaches the browser)
     let res: Response;
     try {
-      res = await fetch(url, {
+      res = await apiClient.rawFetch(`/api/ai/stream/${encodeURIComponent(model)}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -347,7 +343,12 @@ async function streamFromModel(
 
     if (!res.ok || !res.body) {
       const errData = await res.json().catch(() => ({}));
-      const errMsg: string = errData?.error?.message || `HTTP ${res.status} ${res.statusText}`;
+      const errMsg: string = errData?.error?.message || errData?.message || `HTTP ${res.status} ${res.statusText}`;
+      // Our own server's answers: today's limit, not set up, or too many requests
+      const errStatus: string | undefined = errData?.error?.status;
+      if (errStatus === "DAILY_LIMIT" || errStatus === "NOT_CONFIGURED") throw new Error(errMsg);
+      if (res.status === 429 && !errData?.error) throw new Error(errMsg);
+      if (res.status === 401) throw new Error("Please sign in again to use the AI assistant.");
       if (res.status === 429 || errMsg.includes("RESOURCE_EXHAUSTED") || errMsg.toLowerCase().includes("quota")) {
         throw new QuotaReached(QUOTA_MESSAGE);
       }

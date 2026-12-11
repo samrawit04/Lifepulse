@@ -1,16 +1,34 @@
 /**
  * Cloudinary Direct Upload Utility
  *
- * Uses Cloudinary's unsigned upload API to upload images, audio, and media directly
- * from the browser without sending multi-megabyte payloads to the backend.
+ * Files go straight from the browser to Cloudinary, but only with a signature from
+ * our backend (POST /api/uploads/signature). That way only signed-in users can upload,
+ * and the Cloudinary secret stays on the server.
  *
- * Required environment variables (in .env or Vercel):
- * - VITE_CLOUDINARY_CLOUD_NAME
- * - VITE_CLOUDINARY_UPLOAD_PRESET
+ * Server settings (on Render): Cloudinary__CloudName, Cloudinary__ApiKey, Cloudinary__ApiSecret
  */
+import { apiClient } from "@/integrations/api/client";
 
-const CLOUD_NAME = import.meta.env.VITE_CLOUDINARY_CLOUD_NAME;
-const UPLOAD_PRESET = import.meta.env.VITE_CLOUDINARY_UPLOAD_PRESET;
+type UploadSignature = { cloud_name: string; api_key: string; timestamp: string; signature: string; folder: string };
+
+async function getSignature(folder: string): Promise<UploadSignature | null> {
+  try {
+    const res = await apiClient.rawFetch("/api/uploads/signature", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ folder }),
+    });
+    if (res.status === 503) return null; // uploads not set up on the server yet
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err?.message || "Couldn't start the upload.");
+    }
+    return (await res.json()) as UploadSignature;
+  } catch (err) {
+    if (err instanceof TypeError) return null; // offline / server asleep: keep the file locally
+    throw err;
+  }
+}
 
 export interface UploadResult {
   url: string;
@@ -63,10 +81,9 @@ export async function uploadToCloudinary(
   file: File | Blob,
   folder = "lifepulse_notes"
 ): Promise<string> {
-  if (!CLOUD_NAME || !UPLOAD_PRESET) {
-    console.warn(
-      "[Cloudinary] VITE_CLOUDINARY_CLOUD_NAME or VITE_CLOUDINARY_UPLOAD_PRESET is not set. Falling back to compressed client-side payload."
-    );
+  const sig = await getSignature(folder);
+  if (!sig) {
+    console.warn("[Cloudinary] Uploads aren't available right now. Falling back to a compressed copy kept in the note.");
     if (file.type.startsWith("image/")) {
       return compressImageClient(file);
     }
@@ -81,11 +98,13 @@ export async function uploadToCloudinary(
 
   const formData = new FormData();
   formData.append("file", file);
-  formData.append("upload_preset", UPLOAD_PRESET);
-  formData.append("folder", folder);
+  formData.append("api_key", sig.api_key);
+  formData.append("timestamp", sig.timestamp);
+  formData.append("signature", sig.signature);
+  formData.append("folder", sig.folder);
 
   const resourceType = file.type.startsWith("video/") || file.type.startsWith("audio/") ? "video" : "auto";
-  const endpoint = `https://api.cloudinary.com/v1_1/${CLOUD_NAME}/${resourceType}/upload`;
+  const endpoint = `https://api.cloudinary.com/v1_1/${sig.cloud_name}/${resourceType}/upload`;
 
   const res = await fetch(endpoint, {
     method: "POST",
