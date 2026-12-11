@@ -71,9 +71,12 @@ const WELCOME_NOTEBOOKS: { name: string; page: string; content: string }[] = [
 const WELCOME_STICKY =
   "Welcome to Sticky Notes!\n\nDouble-click anywhere on the board to add a note. Drag notes to move them and pick a colour you like.\n\nDelete this one whenever you're ready.";
 
+const LIFE_RULES_STICKY =
+  "My life rules\n\n1. \n2. \n3. \n\nThe promises you keep to yourself. Replace the numbers with your own rules.";
+
 /**
  * Gives brand-new users a friendly start: three notebooks (Welcome, Personal, Work)
- * and one welcome sticky note. Runs once per account; existing users with their own
+ * a welcome sticky note and a "My life rules" starter note. Runs once per account; existing users with their own
  * notes are only marked as done, nothing is added for them.
  */
 export function WelcomeSeeder() {
@@ -107,6 +110,15 @@ export function WelcomeSeeder() {
             pos_x: 60,
             pos_y: 90,
             width: 300,
+            height: 300,
+          });
+          await apiClient.post<Item>("/api/items", {
+            type: "sticky",
+            content: LIFE_RULES_STICKY,
+            color: "lilac",
+            pos_x: 400,
+            pos_y: 90,
+            width: 280,
             height: 300,
           });
           qc.invalidateQueries({ queryKey: ["folders"] });

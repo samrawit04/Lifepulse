@@ -17,6 +17,8 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ConfirmDeleteDialog } from "@/components/ui/confirm-delete-dialog";
 import { toast } from "sonner";
 
+import { PlanBoard } from "@/components/tasks/plan-board";
+
 export const Route = createFileRoute("/_authenticated/calendar")({
   component: CalendarPage,
 });
@@ -31,6 +33,8 @@ function CalendarPage() {
   const del = useDeleteItem();
 
   const [view, setView] = useState<View>("week");
+  // Calendar or the Goals planner (today / week / month / year)
+  const [mode, setMode] = useState<"calendar" | "goals">("calendar");
   const [cursor, setCursor] = useState(new Date());
   const [selectedDate, setSelectedDate] = useState<Date | null>(null);
   const [editing, setEditing] = useState<Item | null>(null);
@@ -71,12 +75,30 @@ function CalendarPage() {
       <header className="mb-4 flex flex-col md:flex-row md:items-center justify-between gap-3 shrink-0">
         <div>
           <h1 className="font-display text-xl sm:text-3xl text-lagoon">
-            Calendar
+            {mode === "goals" ? "Goals" : "Calendar"}
           </h1>
-          <p className="mt-0.5 text-xs sm:text-sm text-muted-foreground">Plan your days, weeks and milestones.</p>
+          <p className="mt-0.5 text-xs sm:text-sm text-muted-foreground">
+            {mode === "goals" ? "What you want to achieve today, this week, this month and this year." : "Plan your days, weeks and milestones."}
+          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1 rounded-xl border bg-card p-1 shadow-soft">
+            {(["calendar", "goals"] as const).map((m) => (
+              <Button
+                key={m}
+                variant={mode === m ? "default" : "ghost"}
+                size="sm"
+                onClick={() => setMode(m)}
+                className={cn("h-8 text-xs font-medium", mode === m && "bg-lagoon text-cream")}
+              >
+                {m === "calendar" ? "Calendar" : "Goals"}
+              </Button>
+            ))}
+          </div>
+
+          {mode === "calendar" && (
+          <>
           <Tabs value={view} onValueChange={(v) => setView(v as View)}>
             <TabsList className="bg-muted/60">
               <TabsTrigger value="week" className="text-xs">Week</TabsTrigger>
@@ -112,8 +134,15 @@ function CalendarPage() {
           <Button onClick={() => openNew(roundToNextSlot(view === "month" ? cursor : new Date()))} className="bg-lagoon text-cream hover:bg-lagoon/90 text-xs gap-1.5 h-9 rounded-xl">
             <Plus className="h-4 w-4" /> New Event
           </Button>
+          </>
+          )}
         </div>
       </header>
+
+      {mode === "goals" ? (
+        <PlanBoard />
+      ) : (
+      <>
 
       {view === "month" && (
         <MonthGrid cursor={cursor} eventsForDay={eventsForDay} folderColor={folderColor} onDayClick={openNew} onEventClick={setEditing} />
@@ -202,6 +231,8 @@ function CalendarPage() {
           </div>
         )}
       </div>
+      </>
+      )}
 
       <EventDialog
         open={!!selectedDate || !!editing}
