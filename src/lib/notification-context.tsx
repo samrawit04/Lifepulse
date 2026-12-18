@@ -9,6 +9,7 @@ import {
   
 } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { format, isToday, isTomorrow } from "date-fns";
 import { apiClient, type AppNotification } from "@/integrations/api/client";
 import { useUserSetting } from "@/hooks/use-user-setting";
 
@@ -180,6 +181,12 @@ export function useNotificationPoller({
   const { value: firedLog, isLoading: logLoading, save: saveLog } = useUserSetting<string[]>(NOTIF_LOG_KEY, EMPTY_LOG);
   // Keys fired in this session (covers the moment before the server log refreshes)
   const firedRef = useRef<Set<string>>(new Set());
+  // Re-check every minute while the app is open, so "starts in 60 min" arrives on time
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    const id = window.setInterval(() => setTick((t) => t + 1), 60_000);
+    return () => window.clearInterval(id);
+  }, []);
 
   useEffect(() => {
     // Wait until everything has loaded — acting on half-loaded data is what caused repeats.
@@ -199,18 +206,57 @@ export function useNotificationPoller({
       add(n);
     };
 
-    // ── 1. Calendar events starting within 60 minutes ──────────────────────
-    for (const ev of items) {
-      if (ev.type !== "event" || !ev.event_date || ev.archived) continue;
-      const diff = new Date(ev.event_date).getTime() - now.getTime();
-      if (diff <= 0 || diff > 60 * 60 * 1000) continue;
-      const mins = Math.round(diff / 60000);
-      fire(`event:${ev.id}:${today}`, {
-        category: "calendar",
-        title: "Event coming up",
-        body: `${ev.title || "Untitled"} starts in ${mins} min`,
-        link: "/calendar",
-      });
+    // ── 1. Reminders for events and tasks: 1 day before, then 60 minutes before ──
+    // Keys include the start time, so moving an event to a new time reminds again.
+    const HOUR = 60 * 60 * 1000;
+    const tomorrow = localDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1));
+    const whenText = (d: Date) =>
+      `${isToday(d) ? "today" : isTomorrow(d) ? "tomorrow" : format(d, "EEE, MMM d")} at ${format(d, "h:mm a")}`;
+    for (const it of items) {
+      if (it.archived || (it.type !== "event" && it.type !== "task")) continue;
+      if (it.type === "task" && it.completed) continue;
+      const isEvent = it.type === "event";
+      const name = it.title || "Untitled";
+      const base = {
+        category: isEvent ? "calendar" : "task",
+        link: isEvent ? "/calendar" : "/tasks",
+      } as const;
+
+      // When does it start? Events: event_date. Tasks: a time block (start_at),
+      // otherwise a due date that has a time of day.
+      const raw = isEvent ? it.event_date : it.start_at ?? it.due_date;
+      if (!raw) continue;
+      const start = new Date(raw);
+      const hasTime = isEvent || Boolean(it.start_at) || start.getHours() !== 0 || start.getMinutes() !== 0;
+
+      if (!hasTime) {
+        // Date-only task: one reminder the day before
+        if (localDay(start) === tomorrow) {
+          fire(`remind-1d|${it.id}|${localDay(start)}`, {
+            ...base,
+            title: "Due tomorrow",
+            body: `"${name}" is due tomorrow`,
+          });
+        }
+        continue;
+      }
+
+      const diff = start.getTime() - now.getTime();
+      const stamp = start.toISOString();
+      if (diff > 0 && diff <= HOUR) {
+        const mins = Math.max(1, Math.round(diff / 60000));
+        fire(`remind-1h|${it.id}|${stamp}`, {
+          ...base,
+          title: isEvent ? "Starting soon" : "Task starting soon",
+          body: `${name} starts in ${mins} min (${format(start, "h:mm a")})`,
+        });
+      } else if (diff > HOUR && diff <= 24 * HOUR) {
+        fire(`remind-1d|${it.id}|${stamp}`, {
+          ...base,
+          title: isEvent ? "Coming up" : "Task coming up",
+          body: `${name} is ${whenText(start)}`,
+        });
+      }
     }
 
     const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
@@ -280,9 +326,17 @@ export function useNotificationPoller({
     }
 
     if (newKeys.length > 0) {
-      // Keep only this month's keys so the log stays small
-      const kept = firedLog.filter((k) => k.endsWith(today) || k.endsWith(month));
+      // Keep only recent keys so the log stays small: this month's summaries,
+      // and reminders for things that start from two days ago onwards
+      const twoDaysAgo = now.getTime() - 2 * 24 * 60 * 60 * 1000;
+      const kept = firedLog.filter((k) => {
+        if (k.startsWith("remind-")) {
+          const t = new Date(k.slice(k.lastIndexOf("|") + 1)).getTime();
+          return Number.isFinite(t) && t >= twoDaysAgo;
+        }
+        return k.endsWith(today) || k.endsWith(month);
+      });
       saveLog([...new Set([...kept, ...newKeys])]);
     }
-  }, [items, expenses, categoryBudgets, monthlyBudget, ready, notificationsLoading, logLoading, firedLog, add, saveLog]);
+  }, [items, expenses, categoryBudgets, monthlyBudget, ready, notificationsLoading, logLoading, firedLog, add, saveLog, tick]);
 }

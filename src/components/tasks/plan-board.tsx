@@ -469,7 +469,7 @@ function PlanRow(props: {
         e.dataTransfer.effectAllowed = "move";
         props.onDragStart();
       }}
-      className="group rounded-xl border bg-card px-3 py-2.5 shadow-sm"
+      className="group relative rounded-xl border bg-card px-3 py-2.5 shadow-sm"
     >
       <div className="flex items-start gap-2.5">
         <Checkbox checked={item.done} onCheckedChange={props.onToggle} className="mt-0.5" aria-label="Done" />
@@ -528,7 +528,8 @@ function PlanRow(props: {
                 </span>
               )}
             </div>
-            <div className="flex shrink-0 items-center gap-0.5 sm:opacity-0 sm:transition-opacity sm:group-hover:opacity-100">
+            {/* On wider screens the buttons float over the row on hover, so they don't squeeze the text */}
+            <div className="flex shrink-0 items-center gap-0.5 sm:pointer-events-none sm:absolute sm:right-2 sm:top-1.5 sm:rounded-lg sm:border sm:bg-card sm:p-0.5 sm:opacity-0 sm:shadow-md sm:transition-opacity sm:group-hover:pointer-events-auto sm:group-hover:opacity-100 sm:focus-within:pointer-events-auto sm:focus-within:opacity-100">
               <button
                 type="button"
                 title="Break into tasks"
