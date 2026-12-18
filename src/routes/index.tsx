@@ -84,7 +84,6 @@ function PrimaryCta({ children, className }: { children: ReactNode; className?: 
         className
       )}
     >
-      <span className="lp-shine pointer-events-none absolute inset-0" />
       <span className="relative">{children}</span>
       <ArrowRight className="relative h-4 w-4 transition-transform group-hover:translate-x-0.5" />
     </Link>
@@ -375,6 +374,7 @@ function Landing() {
           <div className="flex items-center gap-5">
             <a href="#features" className="hover:text-foreground">Features</a>
             <Link to="/auth" className="hover:text-foreground">Sign in</Link>
+            <Link to="/privacy" className="hover:text-foreground">Privacy</Link>
           </div>
         </div>
       </footer>
@@ -814,18 +814,11 @@ function LandingStyles() {
         -webkit-mask-image: linear-gradient(to right, transparent, #000 10%, #000 90%, transparent);
       }
 
-      .lp-shine::after {
-        content: ""; position: absolute; inset: 0; transform: translateX(-120%);
-        background: linear-gradient(110deg, transparent 30%, rgba(255,255,255,.35) 50%, transparent 70%);
-        animation: lp-shine 3.5s ease-in-out infinite;
-      }
-      @keyframes lp-shine { 60%, 100% { transform: translateX(120%); } }
-
       .lp-caret { animation: lp-caret 1s steps(1) infinite; }
       @keyframes lp-caret { 50% { opacity: 0; } }
 
       @media (prefers-reduced-motion: reduce) {
-        .lp-gradient-text, .lp-blob, .lp-float, .lp-bar, .lp-grow, .lp-nowline, .lp-marquee, .lp-shine::after, .lp-caret { animation: none !important; }
+        .lp-gradient-text, .lp-blob, .lp-float, .lp-bar, .lp-grow, .lp-nowline, .lp-marquee, .lp-caret { animation: none !important; }
         .lp-tilt { transform: none; }
       }
       html { scroll-behavior: smooth; }

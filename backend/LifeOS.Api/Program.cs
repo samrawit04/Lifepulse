@@ -24,6 +24,8 @@ builder.Services.AddMemoryCache();
 builder.Services.AddResponseCompression(o => o.EnableForHttps = true);
 builder.Services.AddScoped<TokenService>();
 builder.Services.AddScoped<GoogleAuthService>();
+builder.Services.AddScoped<EmailService>();
+builder.Services.AddScoped<AiUsageService>();
 builder.Services.AddHostedService<AutoBackupService>();
 
 // ── Controllers + JSON ────────────────────────────────────────────────────────

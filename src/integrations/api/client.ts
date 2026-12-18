@@ -6,6 +6,8 @@ export interface User {
   status_message?: string | null;
   theme?: string | null;
   hidden_sidebar_items?: string[] | null;
+  /** false for accounts that only sign in with Google */
+  has_password?: boolean;
 }
 
 export interface AuthResponse {
@@ -254,6 +256,30 @@ class ApiClient {
         sessionStorage.removeItem("lifepulse_jwt");
       }
       return res;
+    },
+
+    /** Emails a reset link (the answer is the same whether or not the account exists). */
+    forgotPassword: (email: string): Promise<{ message: string }> => {
+      return this.post<{ message: string }>("/api/auth/forgot-password", { email });
+    },
+
+    /** Sets a new password from an emailed link, then signs the user in. */
+    resetPassword: async (userId: string, token: string, password: string): Promise<AuthResponse> => {
+      const res = await this.post<AuthResponse>("/api/auth/reset-password", { user_id: userId, token, password });
+      if (typeof window !== "undefined") {
+        localStorage.setItem("lifepulse_jwt", res.token);
+        sessionStorage.removeItem("lifepulse_jwt");
+      }
+      return res;
+    },
+
+    /** Permanently deletes the account and all its data, then signs out. */
+    deleteAccount: async (confirmation: { password?: string; confirm?: string }): Promise<void> => {
+      await this.request<void>("/api/auth/account", { method: "DELETE", body: JSON.stringify(confirmation) });
+      if (typeof window !== "undefined") {
+        localStorage.removeItem("lifepulse_jwt");
+        sessionStorage.removeItem("lifepulse_jwt");
+      }
     },
 
     signOut: async (): Promise<void> => {

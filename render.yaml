@@ -43,3 +43,11 @@ services:
         sync: false
       - key: Cloudinary__ApiSecret
         sync: false
+      # Email for "forgot password" links. Brevo works on Render's free plan
+      # (free SMTP ports may be blocked there). Email__From must be a sender you verified in Brevo.
+      - key: Email__BrevoApiKey
+        sync: false
+      - key: Email__From
+        sync: false
+      - key: Email__FromName
+        value: "LifePulse"

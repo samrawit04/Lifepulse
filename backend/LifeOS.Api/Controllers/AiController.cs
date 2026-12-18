@@ -4,7 +4,6 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
-using Microsoft.Extensions.Caching.Memory;
 
 namespace LifeOS.Api.Controllers;
 
@@ -15,7 +14,7 @@ namespace LifeOS.Api.Controllers;
 [ApiController]
 [Authorize]
 [Route("api/ai")]
-public partial class AiController(IHttpClientFactory httpFactory, IConfiguration config, IMemoryCache cache) : ControllerBase
+public partial class AiController(IHttpClientFactory httpFactory, IConfiguration config, AiUsageService usage) : ControllerBase
 {
     /// <summary>AI messages one account may send per day (Gemini__DailyLimitPerUser on Render).</summary>
     private int DailyLimit => int.TryParse(config["Gemini:DailyLimitPerUser"], out var n) && n > 0 ? n : 50;
@@ -44,15 +43,9 @@ public partial class AiController(IHttpClientFactory httpFactory, IConfiguration
             return;
         }
 
-        // Daily cap per account. Counted in memory, so it resets if the server restarts.
+        // Daily cap per account, saved in the database
         var userId = TokenService.GetUserId(User);
-        var dayKey = $"ai-count:{userId}:{DateTime.UtcNow:yyyy-MM-dd}";
-        var used = cache.GetOrCreate(dayKey, e =>
-        {
-            e.AbsoluteExpirationRelativeToNow = TimeSpan.FromHours(25);
-            return new Counter();
-        })!;
-        if (Interlocked.Increment(ref used.Value) > DailyLimit)
+        if (!await usage.TryUseAsync(userId, DailyLimit, ct))
         {
             await Error(429, $"You've reached today's limit of {DailyLimit} AI messages. It resets tomorrow.", "DAILY_LIMIT");
             return;
@@ -82,7 +75,7 @@ public partial class AiController(IHttpClientFactory httpFactory, IConfiguration
         }
         catch (Exception)
         {
-            Interlocked.Decrement(ref used.Value);
+            await usage.RefundAsync(userId, CancellationToken.None);
             await Error(502, "Couldn't reach Gemini. Please try again in a moment.");
             return;
         }
@@ -91,7 +84,7 @@ public partial class AiController(IHttpClientFactory httpFactory, IConfiguration
         {
             if (!res.IsSuccessStatusCode)
             {
-                Interlocked.Decrement(ref used.Value); // failed tries don't count
+                await usage.RefundAsync(userId, CancellationToken.None); // failed tries don't count
                 // Pass Gemini's error through so the app can switch to another model
                 Response.StatusCode = (int)res.StatusCode;
                 Response.ContentType = "application/json";
@@ -128,10 +121,5 @@ public partial class AiController(IHttpClientFactory httpFactory, IConfiguration
         Response.StatusCode = status;
         // Same shape as Gemini's own errors, so the app handles both the same way
         await Response.WriteAsJsonAsync(new { error = new { code = status, message, status = code ?? "ERROR" } });
-    }
-
-    private sealed class Counter
-    {
-        public int Value;
     }
 }
