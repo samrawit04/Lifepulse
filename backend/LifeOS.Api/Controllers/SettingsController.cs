@@ -23,11 +23,15 @@ public partial class SettingsController(AppDbContext db) : ControllerBase
     [GeneratedRegex("^[a-z0-9_-]{1,100}$")]
     private static partial Regex KeyPattern();
 
+    // Keys starting with "sys-" are kept by the server (AI usage, password reset)
+    // and can't be read or changed from the app.
+    private static bool IsUserKey(string key) => KeyPattern().IsMatch(key) && !key.StartsWith("sys-");
+
     // ── GET /api/settings/{key} ──────────────────────────────────────────────
     [HttpGet("{key}")]
     public async Task<ActionResult<SettingDto>> Get(string key)
     {
-        if (!KeyPattern().IsMatch(key)) return BadRequest(new { message = "Invalid setting key." });
+        if (!IsUserKey(key)) return BadRequest(new { message = "Invalid setting key." });
 
         var userId = TokenService.GetUserId(User);
         var setting = await db.UserSettings.AsNoTracking()
@@ -43,7 +47,7 @@ public partial class SettingsController(AppDbContext db) : ControllerBase
     [HttpPut("{key}")]
     public async Task<ActionResult<SettingDto>> Put(string key, [FromBody] PutSettingRequest req)
     {
-        if (!KeyPattern().IsMatch(key)) return BadRequest(new { message = "Invalid setting key." });
+        if (!IsUserKey(key)) return BadRequest(new { message = "Invalid setting key." });
 
         var raw = req.Value.GetRawText();
         if (raw.Length > MaxValueLength)
@@ -69,6 +73,7 @@ public partial class SettingsController(AppDbContext db) : ControllerBase
     [HttpDelete("{key}")]
     public async Task<IActionResult> Delete(string key)
     {
+        if (!IsUserKey(key)) return BadRequest(new { message = "Invalid setting key." });
         var userId = TokenService.GetUserId(User);
         var setting = await db.UserSettings.FirstOrDefaultAsync(s => s.UserId == userId && s.Key == key);
         if (setting is null) return NoContent();

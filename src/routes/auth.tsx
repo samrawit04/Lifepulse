@@ -8,7 +8,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
 
-import { Eye, EyeOff } from "lucide-react";
+import { Eye, EyeOff, MailCheck } from "lucide-react";
+
+const MIN_PASSWORD = 8;
 
 const searchSchema = z.object({
   mode: fallback(z.string(), "signin").default("signin"),
@@ -28,11 +30,13 @@ export const Route = createFileRoute("/auth")({
 function AuthPage() {
   const { mode } = Route.useSearch();
   const isSignup = mode === "signup";
+  const isForgot = mode === "forgot";
   const navigate = useNavigate();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [resetSentMessage, setResetSentMessage] = useState<string | null>(null);
   const childMatches = useChildMatches();
 
   // If we're on a child route (e.g. /auth/callback), render it instead of the login form
@@ -48,6 +52,10 @@ function AuthPage() {
 
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSignup && password.length < MIN_PASSWORD) {
+      toast.error(`Password must be at least ${MIN_PASSWORD} characters.`);
+      return;
+    }
     setLoading(true);
     try {
       if (isSignup) {
@@ -64,6 +72,56 @@ function AuthPage() {
       setLoading(false);
     }
   };
+
+  const onForgot = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoading(true);
+    try {
+      const res = await apiClient.auth.forgotPassword(email.trim());
+      setResetSentMessage(res.message);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Something went wrong");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  if (isForgot) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-cozy-grain px-4 py-10">
+        <div className="mx-auto w-full max-w-md rounded-3xl border bg-card p-7 sm:p-8 shadow-soft">
+          <div className="mb-6 flex flex-col items-center text-center">
+            <Link to="/" className="mb-4" title="Back to home">
+              <img src="/logo.png" alt="LifePulse Logo" className="h-14 w-14 rounded-2xl border border-white/10 object-cover shadow-lg" />
+            </Link>
+            <h1 className="font-display text-2xl font-semibold text-lagoon">Forgot your password?</h1>
+            <p className="mt-1.5 text-sm text-muted-foreground">Enter your email and we'll send you a link to choose a new one.</p>
+          </div>
+          {resetSentMessage ? (
+            <div className="rounded-2xl border border-primary/30 bg-primary/10 p-4 text-center text-sm text-foreground">
+              <MailCheck className="mx-auto mb-2 h-6 w-6 text-primary" />
+              {resetSentMessage}
+            </div>
+          ) : (
+            <form onSubmit={onForgot} className="space-y-4">
+              <div className="space-y-1.5">
+                <Label htmlFor="forgot-email">Email</Label>
+                <Input id="forgot-email" type="email" required autoFocus value={email} onChange={(e) => setEmail(e.target.value)} />
+              </div>
+              <Button type="submit" disabled={loading} className="w-full bg-lagoon text-cream hover:bg-lagoon/90">
+                {loading ? "Sending…" : "Send reset link"}
+              </Button>
+            </form>
+          )}
+          <p className="mt-5 text-center text-sm text-muted-foreground">
+            <Link to="/auth" search={{ mode: "signin" }} className="font-medium text-lagoon underline-offset-4 hover:underline">
+              Back to sign in
+            </Link>
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   const onGoogle = () => {
     const apiBase = import.meta.env.VITE_API_URL || "http://localhost:5000";
@@ -114,13 +172,25 @@ function AuthPage() {
               <Input id="email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="password">Password</Label>
+              <div className="flex items-center justify-between">
+                <Label htmlFor="password">Password</Label>
+                {!isSignup && (
+                  <Link
+                    to="/auth"
+                    search={{ mode: "forgot" }}
+                    className="text-xs font-medium text-muted-foreground underline-offset-4 hover:text-lagoon hover:underline"
+                  >
+                    Forgot password?
+                  </Link>
+                )}
+              </div>
               <div className="relative">
                 <Input
                   id="password"
                   type={showPassword ? "text" : "password"}
                   required
-                  minLength={6}
+                  minLength={isSignup ? MIN_PASSWORD : undefined}
+                  autoComplete={isSignup ? "new-password" : "current-password"}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   className="pr-10"
@@ -138,6 +208,11 @@ function AuthPage() {
                   )}
                 </button>
               </div>
+              {isSignup && (
+                <p className={password && password.length < MIN_PASSWORD ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>
+                  At least {MIN_PASSWORD} characters.
+                </p>
+              )}
             </div>
             <Button type="submit" disabled={loading} className="w-full bg-lagoon text-cream hover:bg-lagoon/90">
               {loading ? "…" : isSignup ? "Create account" : "Sign in"}
@@ -153,6 +228,13 @@ function AuthPage() {
             >
               {isSignup ? "Sign in" : "Create one"}
             </Link>
+          </p>
+          <p className="mt-3 text-center text-xs text-muted-foreground">
+            {isSignup ? "By creating an account you agree to our " : "Read our "}
+            <Link to="/privacy" className="underline underline-offset-4 hover:text-lagoon">
+              Privacy Policy
+            </Link>
+            .
           </p>
         </div>
       </div>

@@ -1,4 +1,7 @@
-import React from "react";
+import React, { useState } from "react";
+import { Link } from "@tanstack/react-router";
+import { Loader2, ShieldCheck, Trash2 } from "lucide-react";
+import { toast } from "sonner";
 import {
   Dialog,
   DialogContent,
@@ -14,7 +17,10 @@ import {
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { useSidebarPreferences } from "@/hooks/use-sidebar-preferences";
+import { useUserProfile } from "@/hooks/use-user-profile";
+import { apiClient } from "@/integrations/api/client";
 
 interface SettingsDialogProps {
   open: boolean;
@@ -31,6 +37,7 @@ export function SettingsDialog({
 }: SettingsDialogProps) {
   const { items, isVisible, toggleItem, resetToDefault, showAll } =
     useSidebarPreferences();
+  const [deleteOpen, setDeleteOpen] = useState(false);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -125,6 +132,33 @@ export function SettingsDialog({
               })}
             </div>
           </div>
+
+          {/* Account Section */}
+          <div className="space-y-2 border-t border-white/5 pt-4">
+            <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Account</p>
+            <Link
+              to="/privacy"
+              onClick={() => onOpenChange(false)}
+              className="flex items-center gap-2 rounded-lg py-1.5 text-sm text-foreground transition-colors hover:text-primary"
+            >
+              <ShieldCheck className="h-4 w-4 text-muted-foreground" /> Privacy Policy
+            </Link>
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-destructive/25 bg-destructive/5 p-3">
+              <div className="min-w-0">
+                <p className="text-sm font-medium text-foreground">Delete account</p>
+                <p className="text-xs text-muted-foreground">Permanently remove your account and all your data.</p>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => setDeleteOpen(true)}
+                className="h-8 shrink-0 rounded-lg border-destructive/40 text-xs font-semibold text-destructive hover:bg-destructive hover:text-destructive-foreground"
+              >
+                <Trash2 className="mr-1 h-3.5 w-3.5" /> Delete
+              </Button>
+            </div>
+          </div>
         </div>
 
         {/* Footer */}
@@ -137,6 +171,88 @@ export function SettingsDialog({
             Done
           </Button>
         </div>
+      </DialogContent>
+      <DeleteAccountDialog open={deleteOpen} onOpenChange={setDeleteOpen} />
+    </Dialog>
+  );
+}
+
+/** Asks for the password (or typing DELETE for Google-only accounts) before deleting everything. */
+function DeleteAccountDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+  const { data: profile } = useUserProfile();
+  const needsPassword = profile?.has_password !== false;
+  const [password, setPassword] = useState("");
+  const [typed, setTyped] = useState("");
+  const [busy, setBusy] = useState(false);
+  const ready = typed.trim() === "DELETE" && (!needsPassword || password.length > 0);
+
+  const close = (o: boolean) => {
+    if (busy) return;
+    if (!o) {
+      setPassword("");
+      setTyped("");
+    }
+    onOpenChange(o);
+  };
+
+  const onDelete = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!ready) return;
+    setBusy(true);
+    try {
+      await apiClient.auth.deleteAccount(needsPassword ? { password, confirm: typed.trim() } : { confirm: typed.trim() });
+      toast.success("Your account and all your data were deleted.");
+      window.location.href = "/";
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Couldn't delete the account.");
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={close}>
+      <DialogContent className="max-w-sm rounded-2xl border-destructive/30 bg-card p-6">
+        <DialogHeader className="text-left">
+          <DialogTitle className="font-display text-lg font-semibold text-foreground">Delete your account?</DialogTitle>
+        </DialogHeader>
+        <form onSubmit={onDelete} className="space-y-4">
+          <p className="text-sm text-muted-foreground">
+            This permanently deletes your notes, notebooks, tasks, calendar, goals, money records, reflections, AI chats and
+            uploaded photos. <strong className="text-foreground">It can't be undone.</strong>
+          </p>
+          {needsPassword && (
+            <div className="space-y-1.5">
+              <label htmlFor="delete-password" className="text-xs font-medium text-foreground">Your password</label>
+              <Input
+                id="delete-password"
+                type="password"
+                autoComplete="current-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+            </div>
+          )}
+          <div className="space-y-1.5">
+            <label htmlFor="delete-confirm" className="text-xs font-medium text-foreground">
+              Type <span className="font-mono font-bold text-destructive">DELETE</span> to confirm
+            </label>
+            <Input id="delete-confirm" autoComplete="off" value={typed} onChange={(e) => setTyped(e.target.value)} />
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="ghost" size="sm" onClick={() => close(false)} disabled={busy}>
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              size="sm"
+              disabled={!ready || busy}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              {busy ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <Trash2 className="mr-1 h-3.5 w-3.5" />}
+              Delete forever
+            </Button>
+          </div>
+        </form>
       </DialogContent>
     </Dialog>
   );

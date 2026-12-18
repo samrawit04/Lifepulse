@@ -375,6 +375,7 @@ function Landing() {
           <div className="flex items-center gap-5">
             <a href="#features" className="hover:text-foreground">Features</a>
             <Link to="/auth" className="hover:text-foreground">Sign in</Link>
+            <Link to="/privacy" className="hover:text-foreground">Privacy</Link>
           </div>
         </div>
       </footer>
