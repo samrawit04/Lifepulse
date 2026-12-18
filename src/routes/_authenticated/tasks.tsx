@@ -40,6 +40,7 @@ import { ConfirmDeleteDialog } from "@/components/ui/confirm-delete-dialog";
 import { format, isAfter, isBefore, isToday, startOfDay } from "date-fns";
 import { TASK_ACTIVE_TAG, TASK_CALENDAR_TAG, hasTag, isActiveTask, withTag, withoutTag } from "@/lib/lifeos-types";
 import { cn } from "@/lib/utils";
+import { PlanBoard } from "@/components/tasks/plan-board";
 
 export const Route = createFileRoute("/_authenticated/tasks")({
   component: TasksPage,
@@ -59,6 +60,8 @@ function TasksPage() {
   const [startTime, setStartTime] = useState("");
   const [endTime, setEndTime] = useState("");
   const [pinned, setPinned] = useState(false);
+  // Task board, or the Goals planner (today / week / month / year)
+  const [mode, setMode] = useState<"tasks" | "goals">("tasks");
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [targetColumn, setTargetColumn] = useState<ColumnId>("backlog");
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -317,21 +320,38 @@ function TasksPage() {
       <header className="shrink-0 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between px-4 sm:px-6 pt-4 pb-4 sm:pt-6 sm:pb-5 border-b border-border/40">
         <div>
           <h1 className="font-display text-2xl sm:text-3xl text-lagoon">
-            Task Board
+            {mode === "goals" ? "Goals" : "Task Board"}
           </h1>
           <p className="mt-0.5 text-xs sm:text-sm text-muted-foreground">
-            Organize, prioritize, and track your progress in real-time.
+            {mode === "goals"
+              ? "What you want to achieve today, this week, this month and this year."
+              : "Organize, prioritize, and track your progress in real-time."}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
-          <Button
-            size="sm"
-            onClick={() => openModal("backlog")}
-            className="h-8 gap-1.5 text-xs bg-primary text-primary-foreground hover:bg-primary/90 font-semibold shadow-sm"
-          >
-            <Plus className="h-3.5 w-3.5" /> New Task
-          </Button>
+          <div className="flex items-center gap-1 rounded-xl border bg-card p-1 shadow-soft">
+            {(["tasks", "goals"] as const).map((m) => (
+              <Button
+                key={m}
+                variant={mode === m ? "default" : "ghost"}
+                size="sm"
+                onClick={() => setMode(m)}
+                className={cn("h-8 text-xs font-medium", mode === m && "bg-lagoon text-cream")}
+              >
+                {m === "tasks" ? "Tasks" : "Goals"}
+              </Button>
+            ))}
+          </div>
+          {mode === "tasks" && (
+            <Button
+              size="sm"
+              onClick={() => openModal("backlog")}
+              className="h-8 gap-1.5 text-xs bg-primary text-primary-foreground hover:bg-primary/90 font-semibold shadow-sm"
+            >
+              <Plus className="h-3.5 w-3.5" /> New Task
+            </Button>
+          )}
         </div>
       </header>
 
@@ -339,7 +359,9 @@ function TasksPage() {
       <TaskTreeCtx.Provider value={treeValue}>
       <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 py-4 sm:py-6">
 
-        {isLoading ? (
+        {mode === "goals" ? (
+          <PlanBoard />
+        ) : isLoading ? (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
             {[...Array(3)].map((_, i) => (
               <div key={i} className="h-96 rounded-2xl border bg-card p-4 animate-skeleton" />
