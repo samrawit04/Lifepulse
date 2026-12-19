@@ -222,12 +222,12 @@ export function useNotificationPoller({
         link: isEvent ? "/calendar" : "/tasks",
       } as const;
 
-      // When does it start? Events: event_date. Tasks: a time block (start_at),
-      // otherwise a due date that has a time of day.
+      // When does it start? Events: event_date. Tasks: a time block (start_at).
+      // A task's due_date is a day only (its hidden time of day means nothing).
       const raw = isEvent ? it.event_date : it.start_at ?? it.due_date;
       if (!raw) continue;
       const start = new Date(raw);
-      const hasTime = isEvent || Boolean(it.start_at) || start.getHours() !== 0 || start.getMinutes() !== 0;
+      const hasTime = isEvent || Boolean(it.start_at);
 
       if (!hasTime) {
         // Date-only task: one reminder the day before

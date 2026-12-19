@@ -19,6 +19,7 @@ import {
   ChevronRight,
   ListPlus,
   X,
+  Sparkles,
 } from "lucide-react";
 import { useCreateItem, useDeleteItem, useItems, useUpdateItem } from "@/hooks/use-lifeos";
 import { PRIORITIES, type Item, type ItemUpdate } from "@/lib/lifeos-types";
@@ -41,6 +42,7 @@ import { format, isAfter, isBefore, isToday, startOfDay } from "date-fns";
 import { TASK_ACTIVE_TAG, TASK_CALENDAR_TAG, hasTag, isActiveTask, withTag, withoutTag } from "@/lib/lifeos-types";
 import { cn } from "@/lib/utils";
 import { PlanBoard } from "@/components/tasks/plan-board";
+import { AiPlannerDialog } from "@/components/tasks/ai-planner-dialog";
 
 export const Route = createFileRoute("/_authenticated/tasks")({
   component: TasksPage,
@@ -62,6 +64,7 @@ function TasksPage() {
   const [pinned, setPinned] = useState(false);
   // Task board, or the Goals planner (today / week / month / year)
   const [mode, setMode] = useState<"tasks" | "goals">("tasks");
+  const [plannerOpen, setPlannerOpen] = useState(false);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [targetColumn, setTargetColumn] = useState<ColumnId>("backlog");
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -343,6 +346,15 @@ function TasksPage() {
               </Button>
             ))}
           </div>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => setPlannerOpen(true)}
+            className="h-8 gap-1.5 border-primary/40 bg-primary/10 text-xs font-semibold text-primary shadow-sm hover:bg-primary/20 hover:text-primary"
+            title="Write your plans; AI turns them into tasks and goals"
+          >
+            <Sparkles className="h-3.5 w-3.5" /> Plan with AI
+          </Button>
           {mode === "tasks" && (
             <Button
               size="sm"
@@ -428,6 +440,8 @@ function TasksPage() {
       </div>
 
       </TaskTreeCtx.Provider>
+
+      <AiPlannerDialog open={plannerOpen} onOpenChange={setPlannerOpen} />
 
       {/* Add Task Modal */}
       <Dialog open={isModalOpen} onOpenChange={setIsModalOpen}>
