@@ -267,7 +267,9 @@ export async function streamGemini(
   history: ChatMessage[],
   systemPrompt: string,
   onText: (textSoFar: string) => void,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  /** Extra Gemini settings (e.g. JSON output) and a longer wait for the first words. */
+  options: StreamOptions = {}
 ): Promise<string> {
   const contents = history.slice(-MAX_TURNS_SENT).map((msg) => ({ role: msg.role, parts: [{ text: msg.text }] }));
   let lastError: Error | null = null;
@@ -279,7 +281,7 @@ export async function streamGemini(
     const startAt = workingThinkingOption.get(model) ?? 0;
     for (let opt = startAt; opt < THINKING_OPTIONS.length; opt++) {
       try {
-        const reply = await streamFromModel(model, contents, systemPrompt, THINKING_OPTIONS[opt], onText, signal);
+        const reply = await streamFromModel(model, contents, systemPrompt, THINKING_OPTIONS[opt], onText, signal, options);
         workingThinkingOption.set(model, opt);
         return reply;
       } catch (err) {
@@ -304,14 +306,21 @@ export async function streamGemini(
 
 class ThinkingConfigRejected extends Error {}
 
+export type StreamOptions = {
+  extraConfig?: Record<string, unknown>;
+  firstTokenTimeoutMs?: number;
+};
+
 async function streamFromModel(
   model: string,
   contents: { role: string; parts: { text: string }[] }[],
   systemPrompt: string,
   generationConfig: Record<string, unknown> | null,
   onText: (textSoFar: string) => void,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  options: StreamOptions = {}
 ): Promise<string> {
+  const config = { ...(generationConfig ?? {}), ...(options.extraConfig ?? {}) };
   const ctrl = new AbortController();
   const onAbort = () => ctrl.abort();
   signal?.addEventListener("abort", onAbort);
@@ -320,7 +329,7 @@ async function streamFromModel(
   const timer = window.setTimeout(() => {
     timedOut = true;
     ctrl.abort();
-  }, FIRST_TOKEN_TIMEOUT_MS);
+  }, options.firstTokenTimeoutMs ?? FIRST_TOKEN_TIMEOUT_MS);
 
   try {
     // Goes through our backend, which holds the Gemini key (it never reaches the browser)
@@ -332,7 +341,7 @@ async function streamFromModel(
         body: JSON.stringify({
           contents,
           systemInstruction: { parts: [{ text: systemPrompt }] },
-          ...(generationConfig ? { generationConfig } : {}),
+          ...(Object.keys(config).length ? { generationConfig: config } : {}),
         }),
         signal: ctrl.signal,
       });
