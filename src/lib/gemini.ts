@@ -267,7 +267,9 @@ export async function streamGemini(
   history: ChatMessage[],
   systemPrompt: string,
   onText: (textSoFar: string) => void,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  /** Actions the assistant may ask the app to do, and where to send them. */
+  options: StreamOptions = {}
 ): Promise<string> {
   const contents = history.slice(-MAX_TURNS_SENT).map((msg) => ({ role: msg.role, parts: [{ text: msg.text }] }));
   let lastError: Error | null = null;
@@ -279,7 +281,7 @@ export async function streamGemini(
     const startAt = workingThinkingOption.get(model) ?? 0;
     for (let opt = startAt; opt < THINKING_OPTIONS.length; opt++) {
       try {
-        const reply = await streamFromModel(model, contents, systemPrompt, THINKING_OPTIONS[opt], onText, signal);
+        const reply = await streamFromModel(model, contents, systemPrompt, THINKING_OPTIONS[opt], onText, signal, options);
         workingThinkingOption.set(model, opt);
         return reply;
       } catch (err) {
@@ -304,13 +306,24 @@ export async function streamGemini(
 
 class ThinkingConfigRejected extends Error {}
 
+/** An action the assistant asked for, e.g. { name: "create_task", args: { title: "…" } }. */
+export type FunctionCall = { name: string; args: Record<string, unknown> };
+
+export type StreamOptions = {
+  /** Gemini function declarations the assistant may use. */
+  tools?: Record<string, unknown>[];
+  /** Receives the actions once the answer is complete. */
+  onCalls?: (calls: FunctionCall[]) => void;
+};
+
 async function streamFromModel(
   model: string,
   contents: { role: string; parts: { text: string }[] }[],
   systemPrompt: string,
   generationConfig: Record<string, unknown> | null,
   onText: (textSoFar: string) => void,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  options: StreamOptions = {}
 ): Promise<string> {
   const ctrl = new AbortController();
   const onAbort = () => ctrl.abort();
@@ -333,6 +346,7 @@ async function streamFromModel(
           contents,
           systemInstruction: { parts: [{ text: systemPrompt }] },
           ...(generationConfig ? { generationConfig } : {}),
+          ...(options.tools?.length ? { tools: [{ functionDeclarations: options.tools }] } : {}),
         }),
         signal: ctrl.signal,
       });
@@ -368,6 +382,7 @@ async function streamFromModel(
     const decoder = new TextDecoder();
     let buffer = "";
     let text = "";
+    const calls: FunctionCall[] = [];
     for (;;) {
       let chunk: ReadableStreamReadResult<Uint8Array>;
       try {
@@ -388,7 +403,15 @@ async function streamFromModel(
           if (!json || json === "[DONE]") continue;
           try {
             const data = JSON.parse(json);
-            const piece: string = (data.candidates?.[0]?.content?.parts ?? [])
+            const parts = data.candidates?.[0]?.content?.parts ?? [];
+            // Actions the assistant wants the app to do
+            for (const p of parts as { functionCall?: { name?: string; args?: Record<string, unknown> } }[]) {
+              if (p.functionCall?.name) {
+                calls.push({ name: p.functionCall.name, args: p.functionCall.args ?? {} });
+                window.clearTimeout(timer);
+              }
+            }
+            const piece: string = parts
               .filter((p: { thought?: boolean }) => !p.thought)
               .map((p: { text?: string }) => p.text ?? "")
               .join("");
@@ -403,7 +426,8 @@ async function streamFromModel(
         }
       }
     }
-    if (!text) throw new RetryNextModel("No response content received from Gemini.");
+    if (!text && !calls.length) throw new RetryNextModel("No response content received from Gemini.");
+    if (calls.length) options.onCalls?.(calls);
     return text;
   } finally {
     window.clearTimeout(timer);

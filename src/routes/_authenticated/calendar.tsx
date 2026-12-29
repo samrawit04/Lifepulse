@@ -9,6 +9,7 @@ import { useCreateItem, useDeleteItem, useFolders, useItems, useUpdateItem } fro
 import { TASK_CALENDAR_TAG, hasTag, type Item } from "@/lib/lifeos-types";
 import { cn } from "@/lib/utils";
 import { useUserSetting } from "@/hooks/use-user-setting";
+import { CALENDAR_KINDS_KEY, DEFAULT_KINDS, type EventKind } from "@/lib/calendar-kinds";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -32,7 +33,7 @@ function CalendarPage() {
   const del = useDeleteItem();
 
   const [view, setView] = useState<View>("month");
-  const { value: kinds, save: saveKinds } = useUserSetting<EventKind[]>("calendar-kinds", DEFAULT_KINDS);
+  const { value: kinds, save: saveKinds } = useUserSetting<EventKind[]>(CALENDAR_KINDS_KEY, DEFAULT_KINDS);
   const [cursor, setCursor] = useState(new Date());
   const [selectedDate, setSelectedDate] = useState<Date | null>(null);
   const [editing, setEditing] = useState<Item | null>(null);
@@ -243,15 +244,6 @@ function CalendarPage() {
 
 // ─── Month view ─────────────────────────────────────────────────────────────
 
-export type EventKind = { id: string; label: string; color: string };
-
-/** Event types shown in the legend; the user can rename, recolour and add more. */
-const DEFAULT_KINDS: EventKind[] = [
-  { id: "meeting", label: "Meeting", color: "#d8b4fe" },
-  { id: "admin", label: "Admin Workday", color: "#f5a9e3" },
-  { id: "field", label: "Field Workday", color: "#f7d9b0" },
-  { id: "celebration", label: "Celebration", color: "#b9f5c4" },
-];
 /** Colour of an ordinary day in the month. */
 const DAY_COLOR = "#bcd4f6";
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
