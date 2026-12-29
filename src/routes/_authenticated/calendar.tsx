@@ -4,10 +4,11 @@ import {
   addDays, addMinutes, addMonths, addWeeks, differenceInMinutes, endOfMonth, endOfWeek, format,
   isSameDay, isSameMonth, startOfDay, startOfMonth, startOfWeek, subMonths, subWeeks,
 } from "date-fns";
-import { CalendarDays, ChevronLeft, ChevronRight, Plus, Trash2 } from "lucide-react";
+import { CalendarDays, Check, ChevronLeft, ChevronRight, Plus, Trash2, X } from "lucide-react";
 import { useCreateItem, useDeleteItem, useFolders, useItems, useUpdateItem } from "@/hooks/use-lifeos";
 import { TASK_CALENDAR_TAG, hasTag, type Item } from "@/lib/lifeos-types";
 import { cn } from "@/lib/utils";
+import { useUserSetting } from "@/hooks/use-user-setting";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -30,7 +31,8 @@ function CalendarPage() {
   const update = useUpdateItem();
   const del = useDeleteItem();
 
-  const [view, setView] = useState<View>("week");
+  const [view, setView] = useState<View>("month");
+  const { value: kinds, save: saveKinds } = useUserSetting<EventKind[]>("calendar-kinds", DEFAULT_KINDS);
   const [cursor, setCursor] = useState(new Date());
   const [selectedDate, setSelectedDate] = useState<Date | null>(null);
   const [editing, setEditing] = useState<Item | null>(null);
@@ -117,7 +119,13 @@ function CalendarPage() {
 
 
       {view === "month" && (
-        <MonthGrid cursor={cursor} eventsForDay={eventsForDay} folderColor={folderColor} onDayClick={openNew} onEventClick={setEditing} />
+        <div className="grid gap-3 lg:grid-cols-[1fr_220px]">
+          <MonthGrid cursor={cursor} eventsForDay={eventsForDay} folderColor={folderColor} onDayClick={openNew} onEventClick={setEditing} />
+          <aside className="flex flex-col gap-3">
+            <MonthNotes month={format(cursor, "yyyy-MM")} />
+            <KindLegend kinds={kinds} onChange={saveKinds} />
+          </aside>
+        </div>
       )}
       {view === "week" && (
         <TimeGrid
@@ -210,6 +218,7 @@ function CalendarPage() {
         date={selectedDate}
         existing={editing}
         folders={folders}
+        kinds={kinds}
         onCreate={(payload) => create.mutate(payload)}
         onUpdate={(id, patch) => update.mutate({ id, patch })}
         onDelete={(id) => { setEditing(null); setSelectedDate(null); setConfirmDeleteId(id); }}
@@ -232,6 +241,28 @@ function CalendarPage() {
   );
 }
 
+// ─── Month view ─────────────────────────────────────────────────────────────
+
+export type EventKind = { id: string; label: string; color: string };
+
+/** Event types shown in the legend; the user can rename, recolour and add more. */
+const DEFAULT_KINDS: EventKind[] = [
+  { id: "meeting", label: "Meeting", color: "#d8b4fe" },
+  { id: "admin", label: "Admin Workday", color: "#f5a9e3" },
+  { id: "field", label: "Field Workday", color: "#f7d9b0" },
+  { id: "celebration", label: "Celebration", color: "#b9f5c4" },
+];
+/** Colour of an ordinary day in the month. */
+const DAY_COLOR = "#bcd4f6";
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+/**
+ * A tile tinted with `color`: solid pastel in light mode, a soft tint in dark mode.
+ * The colour is passed through a CSS variable so both themes can use it.
+ */
+const tileClass =
+  "bg-[color-mix(in_oklab,var(--tile)_36%,transparent)] [.light_&]:bg-[var(--tile)]";
+
 function MonthGrid({
   cursor, eventsForDay, folderColor, onDayClick, onEventClick,
 }: { cursor: Date; eventsForDay: (d: Date) => Item[]; folderColor: (id: string | null) => string; onDayClick: (d: Date) => void; onEventClick: (i: Item) => void }) {
@@ -239,69 +270,193 @@ function MonthGrid({
   const end = endOfWeek(endOfMonth(cursor));
   const days: Date[] = [];
   for (let d = start; d <= end; d = addDays(d, 1)) days.push(d);
+  const colorOf = (e: Item) => e.color ?? folderColor(e.folder_id);
 
   return (
-    <div className="overflow-hidden rounded-2xl border bg-card shadow-soft">
-      <div className="grid grid-cols-7 border-b bg-muted/40 text-[10px] sm:text-xs font-semibold uppercase tracking-wider text-clay">
-        {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((d) => (
-          <div key={d} className="px-1.5 sm:px-3 py-2 text-center">
-            <span className="block sm:hidden">{d.charAt(0)}</span>
-            <span className="hidden sm:block">{d}</span>
+    <div className="space-y-1.5">
+      <div className="grid grid-cols-7 gap-1 rounded-xl bg-muted/50 p-1 sm:gap-1.5 [.light_&]:bg-neutral-100">
+        {WEEKDAYS.map((d, i) => (
+          <div
+            key={d}
+            className={cn(
+              "py-1 text-center text-[10px] font-semibold sm:text-xs",
+              i === 0 || i === 6 ? "text-indigo-300 [.light_&]:text-indigo-500" : "text-muted-foreground"
+            )}
+          >
+            <span className="sm:hidden">{d.charAt(0)}</span>
+            <span className="hidden sm:inline">{d}</span>
           </div>
         ))}
       </div>
-      <div className="grid grid-cols-7">
+
+      <div className="grid grid-cols-7 gap-1 sm:gap-1.5">
         {days.map((d) => {
           const inMonth = isSameMonth(d, cursor);
-          const evs = eventsForDay(d);
+          const evs = inMonth ? eventsForDay(d) : [];
           const today = isSameDay(d, new Date());
+          const weekend = d.getDay() === 0 || d.getDay() === 6;
+          const tile = evs.length ? colorOf(evs[0]) : DAY_COLOR;
           return (
             <button
               key={d.toISOString()}
               onClick={() => onDayClick(d)}
+              style={inMonth ? ({ "--tile": tile } as React.CSSProperties) : undefined}
               className={cn(
-                "min-h-[64px] sm:min-h-[110px] border-b border-r p-1 sm:p-2 text-left transition hover:bg-accent/20",
-                !inMonth && "bg-muted/20 text-muted-foreground",
+                "relative flex min-h-[54px] flex-col rounded-lg p-1 text-left transition hover:brightness-110 sm:min-h-[92px] sm:rounded-xl sm:p-2",
+                inMonth
+                  ? cn(tileClass, "[.light_&]:hover:brightness-95")
+                  : "bg-white/[0.04] [.light_&]:bg-neutral-200/80",
+                today && "ring-2 ring-primary ring-offset-1 ring-offset-background"
               )}
             >
-              <div className={cn("mb-1 flex h-5 w-5 sm:h-6 sm:w-6 items-center justify-center rounded-full text-[10px] sm:text-xs font-semibold",
-                today ? "bg-lagoon text-cream" : "text-lagoon/80")}>
+              <span
+                className={cn(
+                  "text-xs font-bold sm:text-sm",
+                  !inMonth
+                    ? "text-muted-foreground/40 [.light_&]:text-neutral-400"
+                    : weekend
+                      ? "text-red-400 [.light_&]:text-red-500"
+                      : "text-foreground [.light_&]:text-neutral-900"
+                )}
+              >
                 {format(d, "d")}
-              </div>
+              </span>
 
-              {/* Desktop view: full tags */}
-              <div className="hidden sm:block space-y-1">
-                {evs.slice(0, 3).map((e) => (
+              {/* Desktop: event names */}
+              <div className="mt-1 hidden min-w-0 space-y-0.5 sm:block">
+                {evs.slice(0, 2).map((e) => (
                   <div
                     key={e.id}
                     onClick={(ev) => { ev.stopPropagation(); onEventClick(e); }}
-                    className="truncate rounded-md px-1.5 py-0.5 text-[11px] font-medium text-lagoon"
-                    style={{ background: (e.color ?? folderColor(e.folder_id)) + "33" }}
+                    className="line-clamp-2 cursor-pointer text-[11px] font-medium leading-tight text-foreground/90 hover:underline [.light_&]:text-neutral-800"
+                    title={e.title ?? undefined}
                   >
                     {e.type === "task" ? "☑ " : ""}{e.title || "Untitled"}
                   </div>
                 ))}
-                {evs.length > 3 && <div className="text-[10px] text-muted-foreground">+{evs.length - 3} more</div>}
-              </div>
-
-              {/* Mobile view: compact dot indicators */}
-              <div className="flex sm:hidden flex-wrap items-center justify-center gap-0.5 max-w-full overflow-hidden mt-0.5">
-                {evs.slice(0, 4).map((e) => (
-                  <span
-                    key={e.id}
-                    className="h-1.5 w-1.5 rounded-full shrink-0"
-                    style={{ backgroundColor: e.color ?? folderColor(e.folder_id) }}
-                    title={e.title ?? undefined}
-                  />
-                ))}
-                {evs.length > 4 && (
-                  <span className="text-[8px] font-bold text-muted-foreground">+</span>
+                {evs.length > 2 && (
+                  <div className="text-[10px] font-semibold text-foreground/60 [.light_&]:text-neutral-600">+{evs.length - 2} more</div>
                 )}
               </div>
+
+              {/* Mobile: one dot per event */}
+              {evs.length > 0 && (
+                <div className="mt-auto flex flex-wrap gap-0.5 sm:hidden">
+                  {evs.slice(0, 3).map((e) => (
+                    <span key={e.id} className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: colorOf(e) }} />
+                  ))}
+                </div>
+              )}
             </button>
           );
         })}
       </div>
+    </div>
+  );
+}
+
+/** A notes box for each month, saved to the account. */
+function MonthNotes({ month }: { month: string }) {
+  const { value: notes, save, isLoading } = useUserSetting<Record<string, string>>("calendar-notes", {});
+  const [draft, setDraft] = useState("");
+  const timer = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!isLoading) setDraft(notes[month] ?? "");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [month, isLoading]);
+
+  const onChange = (text: string) => {
+    setDraft(text);
+    if (timer.current) window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => {
+      const next = { ...notes };
+      if (text.trim()) next[month] = text;
+      else delete next[month];
+      save(next);
+    }, 600);
+  };
+
+  return (
+    <textarea
+      value={draft}
+      onChange={(e) => onChange(e.target.value)}
+      placeholder="Notes…"
+      aria-label={`Notes for ${month}`}
+      className="min-h-[160px] w-full flex-1 resize-none rounded-xl border-0 bg-muted/50 p-3 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/30 lg:min-h-[260px] [.light_&]:bg-neutral-100"
+    />
+  );
+}
+
+/** The colour legend. Click a type to rename or recolour it; add or remove types. */
+function KindLegend({ kinds, onChange }: { kinds: EventKind[]; onChange: (k: EventKind[]) => void }) {
+  const [editing, setEditing] = useState<string | null>(null);
+  const [label, setLabel] = useState("");
+  const [color, setColor] = useState("#bcd4f6");
+
+  const start = (k: EventKind) => {
+    setEditing(k.id);
+    setLabel(k.label);
+    setColor(k.color);
+  };
+  const commit = () => {
+    const name = label.trim();
+    if (!name) return setEditing(null);
+    if (editing === "new") onChange([...kinds, { id: `k${Date.now().toString(36)}`, label: name, color }]);
+    else onChange(kinds.map((k) => (k.id === editing ? { ...k, label: name, color } : k)));
+    setEditing(null);
+  };
+
+  const editor = (
+    <form
+      onSubmit={(e) => { e.preventDefault(); commit(); }}
+      className="flex items-center gap-1 rounded-lg bg-muted/50 p-1 [.light_&]:bg-neutral-100"
+    >
+      <input type="color" value={color} onChange={(e) => setColor(e.target.value)} className="h-7 w-7 shrink-0 cursor-pointer rounded border-0 bg-transparent p-0" aria-label="Colour" />
+      <Input autoFocus value={label} onChange={(e) => setLabel(e.target.value)} maxLength={30} className="h-7 min-w-0 flex-1 px-2 text-xs" />
+      <button type="submit" className="rounded p-1 text-primary hover:bg-primary/10" aria-label="Save"><Check className="h-3.5 w-3.5" /></button>
+      <button type="button" onClick={() => setEditing(null)} className="rounded p-1 text-muted-foreground hover:text-foreground" aria-label="Cancel"><X className="h-3.5 w-3.5" /></button>
+    </form>
+  );
+
+  return (
+    <div className="space-y-1.5">
+      {kinds.map((k) =>
+        editing === k.id ? (
+          <div key={k.id}>{editor}</div>
+        ) : (
+          <div key={k.id} className="group flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => start(k)}
+              style={{ "--tile": k.color } as React.CSSProperties}
+              className={cn(tileClass, "min-w-0 flex-1 truncate rounded-md px-2.5 py-1.5 text-left text-xs font-semibold text-foreground [.light_&]:text-neutral-900")}
+              title="Click to rename or change the colour"
+            >
+              {k.label}
+            </button>
+            <button
+              type="button"
+              onClick={() => onChange(kinds.filter((x) => x.id !== k.id))}
+              className="rounded p-1 text-muted-foreground opacity-0 transition hover:text-destructive group-hover:opacity-100"
+              aria-label={`Remove ${k.label}`}
+            >
+              <X className="h-3 w-3" />
+            </button>
+          </div>
+        )
+      )}
+      {editing === "new" ? (
+        editor
+      ) : (
+        <button
+          type="button"
+          onClick={() => { setEditing("new"); setLabel(""); setColor("#bcd4f6"); }}
+          className="flex w-full items-center gap-1 rounded-md border border-dashed border-border px-2.5 py-1.5 text-xs text-muted-foreground transition hover:border-primary/50 hover:text-primary"
+        >
+          <Plus className="h-3 w-3" /> Add type
+        </button>
+      )}
     </div>
   );
 }
@@ -587,10 +742,10 @@ function TimeGrid({
 }
 
 function EventDialog({
-  open, onClose, date, existing, folders, onCreate, onUpdate, onDelete,
+  open, onClose, date, existing, folders, kinds, onCreate, onUpdate, onDelete,
 }: {
   open: boolean; onClose: () => void; date: Date | null; existing: Item | null;
-  folders: any[];
+  folders: any[]; kinds: EventKind[];
   onCreate: (p: any) => void; onUpdate: (id: string, p: any) => void; onDelete: (id: string) => void;
 }) {
   const initialDate = existing?.event_date ?? existing?.due_date ?? date?.toISOString() ?? new Date().toISOString();
@@ -599,7 +754,7 @@ function EventDialog({
   const [when, setWhen] = useState(toLocal(existing?.start_at ?? initialDate));
   const [until, setUntil] = useState(existing?.end_at ? toLocal(existing.end_at) : "");
   const [folderId, setFolderId] = useState<string>(existing?.folder_id ?? "none");
-  const [color, setColor] = useState(existing?.color ?? "#E48CA5");
+  const [color, setColor] = useState(existing?.color ?? kinds[0]?.color ?? "#E48CA5");
 
   // reset when opened for a different item
   useMemo(() => {
@@ -615,7 +770,7 @@ function EventDialog({
           : toLocal(addMinutes(new Date(startIso), DEFAULT_EVENT_MINUTES).toISOString())
     );
     setFolderId(existing?.folder_id ?? "none");
-    setColor(existing?.color ?? "#E48CA5");
+    setColor(existing?.color ?? kinds[0]?.color ?? "#E48CA5");
   }, [existing?.id, date?.toISOString()]);
 
   const save = () => {
@@ -666,6 +821,31 @@ function EventDialog({
               <Input type="datetime-local" value={until} min={when} onChange={(e) => setUntil(e.target.value)} />
             </label>
           </div>
+          {kinds.length > 0 && (
+            <div className="space-y-1">
+              <span className="text-[11px] font-medium text-muted-foreground">Type</span>
+              <div className="flex flex-wrap gap-1.5">
+                {kinds.map((k) => {
+                  const active = color.toLowerCase() === k.color.toLowerCase();
+                  return (
+                    <button
+                      key={k.id}
+                      type="button"
+                      onClick={() => setColor(k.color)}
+                      style={{ "--tile": k.color } as React.CSSProperties}
+                      className={cn(
+                        tileClass,
+                        "rounded-full px-3 py-1 text-xs font-semibold text-foreground transition [.light_&]:text-neutral-900",
+                        active ? "ring-2 ring-primary" : "opacity-70 hover:opacity-100"
+                      )}
+                    >
+                      {k.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
           <Textarea placeholder="Notes…" value={content ?? ""} onChange={(e) => setContent(e.target.value)} />
           <div className="flex gap-2">
             <Select value={folderId} onValueChange={setFolderId}>
