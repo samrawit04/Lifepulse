@@ -80,7 +80,7 @@ function PrimaryCta({ children, className }: { children: ReactNode; className?: 
       to="/auth"
       search={{ mode: "signup" }}
       className={cn(
-        "group relative inline-flex items-center justify-center gap-2 overflow-hidden rounded-full bg-primary px-6 py-3 text-sm font-semibold text-primary-foreground shadow-[0_10px_40px_-10px_var(--primary)] transition hover:-translate-y-0.5 hover:shadow-[0_16px_50px_-12px_var(--primary)]",
+        "group relative inline-flex items-center justify-center gap-2 overflow-hidden rounded-full bg-primary px-6 py-3 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90",
         className
       )}
     >
