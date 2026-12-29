@@ -1,12 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useItems } from "@/hooks/use-lifeos";
+import { useFolders, useItems } from "@/hooks/use-lifeos";
+import { useUserSetting } from "@/hooks/use-user-setting";
+import { CALENDAR_KINDS_KEY, DEFAULT_KINDS, type EventKind } from "@/lib/calendar-kinds";
+import { ACTION_TOOLS, actionRules, runAction, toActions, type ActionFields, type AiAction } from "@/lib/ai-actions";
+import { speak, stopSpeaking } from "@/lib/use-dictation";
+import type { Item } from "@/lib/lifeos-types";
 import { useExpenses } from "@/hooks/use-expenses";
 import { apiClient, type ChatConversation, type StoredChatMessage } from "@/integrations/api/client";
-import { WEEKLY_REVIEW_PROMPT, buildSystemPrompt, streamGemini, type ChatMessage } from "@/lib/gemini";
+import { WEEKLY_REVIEW_PROMPT, buildSystemPrompt, streamGemini, type ChatMessage, type FunctionCall } from "@/lib/gemini";
 import { format } from "date-fns";
 import { ChatBubbleButton } from "./chat-bubble";
-import { ChatPanel } from "./chat-panel";
+import { ChatPanel, type DisplayMessage } from "./chat-panel";
 import { useIsMobile } from "@/hooks/use-mobile";
 
 const CHATS_KEY = ["ai-chats"] as const;
@@ -84,6 +89,11 @@ export function AiChat() {
 
   const { data: items = [] } = useItems();
   const { data: expenses = [] } = useExpenses();
+  const { data: folders = [] } = useFolders();
+  const { value: kinds } = useUserSetting<EventKind[]>(CALENDAR_KINDS_KEY, DEFAULT_KINDS);
+  // Things the assistant offered to create, per reply (kept while the app is open)
+  const [actionsByMsg, setActionsByMsg] = useState<Record<string, AiAction[]>>({});
+  const [speaking, setSpeaking] = useState(false);
 
   const conversations = useQuery({
     queryKey: CHATS_KEY,
@@ -129,19 +139,24 @@ export function AiChat() {
     };
   }, [open, isMobile]);
 
-  const savedMessages: ChatMessage[] = activeId ? (activeMessages.data ?? []).map((m) => ({ role: m.role, text: m.text })) : [];
-  const messages: ChatMessage[] = liveTurn
-    ? [...savedMessages, { role: "user", text: liveTurn.user }, ...(liveTurn.reply ? [{ role: "model" as const, text: liveTurn.reply }] : [])]
-    : savedMessages;
+  const savedDisplay: DisplayMessage[] = activeId
+    ? (activeMessages.data ?? []).map((m) => ({ id: m.id, role: m.role, text: m.text }))
+    : [];
+  const savedMessages: ChatMessage[] = savedDisplay.map(({ role, text }) => ({ role, text }));
+  const messages: DisplayMessage[] = liveTurn
+    ? [...savedDisplay, { role: "user", text: liveTurn.user }, ...(liveTurn.reply ? [{ role: "model" as const, text: liveTurn.reply }] : [])]
+    : savedDisplay;
 
   const appendLocal = (convId: string, ...msgs: StoredChatMessage[]) => {
     qc.setQueryData<StoredChatMessage[]>(messagesKey(convId), (old = []) => [...old, ...msgs]);
   };
 
   const send = useCallback(
-    async (textArg?: string) => {
+    async (textArg?: string, opts: { voice?: boolean } = {}) => {
       const text = (textArg ?? input).trim();
       if (!text || loading) return;
+      stopSpeaking();
+      setSpeaking(false);
       // The weekly review sends a detailed instruction but shows/stores a short label
       const isReview = text === WEEKLY_REVIEW_PROMPT;
       const shown = isReview ? "Review my week" : text;
@@ -174,16 +189,18 @@ export function AiChat() {
       const abort = new AbortController();
       abortRef.current = abort;
       let reply = "";
+      let calls: FunctionCall[] = [];
       startTyping(shown);
       try {
         reply = await streamGemini(
           history,
-          buildSystemPrompt(items, expenses, memory),
+          buildSystemPrompt(items, expenses, memory) + actionRules(folders, kinds),
           (soFar) => {
             reply = soFar;
             targetRef.current = soFar;
           },
-          abort.signal
+          abort.signal,
+          { tools: ACTION_TOOLS, onCalls: (c) => (calls = c) }
         );
       } catch (err: unknown) {
         if (!abort.signal.aborted) setError(err instanceof Error ? err.message : "Something went wrong. Please try again.");
@@ -197,11 +214,21 @@ export function AiChat() {
       }
       stopTyping();
 
+      // Things to create, shown as cards under the reply
+      const actions = abort.signal.aborted ? [] : toActions(calls);
+      if (!reply.trim() && actions.length) reply = "Here's what I prepared. Check it and press **Create**:";
+
       try {
         const { convId, savedUser } = await saving;
         if (reply.trim()) {
           const savedReply = await apiClient.chats.addMessage(convId, "model", reply);
+          if (actions.length) setActionsByMsg((prev) => ({ ...prev, [savedReply.id]: actions }));
           appendLocal(convId, savedUser, savedReply);
+          // Spoken question → spoken answer
+          if (opts.voice && !abort.signal.aborted) {
+            setSpeaking(true);
+            speak(reply, () => setSpeaking(false));
+          }
         } else {
           appendLocal(convId, savedUser);
         }
@@ -217,8 +244,44 @@ export function AiChat() {
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [input, loading, activeId, savedMessages, items, expenses, open, memoryQuery.data]
+    [input, loading, activeId, savedMessages, items, expenses, folders, kinds, open, memoryQuery.data]
   );
+
+  // ── Creating what the assistant suggested ──
+  const patchAction = (msgId: string, actionId: string, change: Partial<AiAction>) =>
+    setActionsByMsg((prev) => ({
+      ...prev,
+      [msgId]: (prev[msgId] ?? []).map((a) => (a.id === actionId ? { ...a, ...change } : a)),
+    }));
+
+  const createAction = async (msgId: string, a: AiAction, extraItems: Item[] = []) => {
+    patchAction(msgId, a.id, { status: "working", error: undefined });
+    try {
+      const res = await runAction(a, { items: [...items, ...extraItems], folders, kinds });
+      patchAction(msgId, a.id, { status: "done", link: res.link, undo: res.undo });
+      qc.invalidateQueries({ queryKey: ["items"] });
+      qc.invalidateQueries({ queryKey: ["folders"] });
+      return res.created;
+    } catch (err) {
+      patchAction(msgId, a.id, { status: "error", error: err instanceof Error ? err.message : "Couldn't create it." });
+      return [];
+    }
+  };
+
+  const createAll = async (msgId: string) => {
+    const todo = (actionsByMsg[msgId] ?? []).filter((a) => a.status === "pending" || a.status === "error");
+    let made: Item[] = [];
+    for (const a of todo) made = [...made, ...(await createAction(msgId, a, made))];
+  };
+
+  const undoAction = async (msgId: string, a: AiAction) => {
+    if (!a.undo) return;
+    patchAction(msgId, a.id, { status: "working" });
+    await a.undo();
+    patchAction(msgId, a.id, { status: "pending", link: undefined, undo: undefined });
+    qc.invalidateQueries({ queryKey: ["items"] });
+    qc.invalidateQueries({ queryKey: ["folders"] });
+  };
 
   const stop = () => abortRef.current?.abort();
 
@@ -256,6 +319,17 @@ export function AiChat() {
       error={error}
       onInputChange={setInput}
       onSend={send}
+      actionsByMsg={actionsByMsg}
+      onCreateAction={(msgId, a) => void createAction(msgId, a)}
+      onCreateAll={(msgId) => void createAll(msgId)}
+      onSkipAction={(msgId, a) => patchAction(msgId, a.id, { status: "skipped" })}
+      onUndoAction={(msgId, a) => void undoAction(msgId, a)}
+      onEditAction={(msgId, a, fields: ActionFields) => patchAction(msgId, a.id, { fields })}
+      speaking={speaking}
+      onStopSpeaking={() => {
+        stopSpeaking();
+        setSpeaking(false);
+      }}
       onSelect={(id) => {
         if (loading) return;
         setActiveId(id);
@@ -267,6 +341,8 @@ export function AiChat() {
       onClose={() => {
         setOpen(false);
         setExpanded(false);
+        stopSpeaking();
+        setSpeaking(false);
       }}
     />
   );
