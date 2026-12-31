@@ -65,6 +65,7 @@ type ExpenseUi = {
   customCategories: string[];
   addCategory: (name: string) => string | null;
   removeCategory: (name: string) => void;
+  renameCategory: (from: string, to: string) => Promise<string | null>;
   onEdit: (e: Expense) => void;
 };
 const ExpenseUiCtx = createContext<ExpenseUi | null>(null);
@@ -92,13 +93,18 @@ function ExpensesPage() {
   const upsertBudgets = useUpsertCategoryBudgets();
   const updateExpense = useUpdateExpense();
 
-  // Categories: built-ins + the user's own (saved to their account)
-  const { value: customCategories, save: saveCustomCategories } = useUserSetting<string[]>("expense-categories", NO_CUSTOM);
+  // Categories: the user's own list (add, rename, delete). Until they change it,
+  // it starts as the built-ins plus any they added earlier.
+  const { value: legacyCustom } = useUserSetting<string[]>("expense-categories", NO_CUSTOM);
+  const { value: savedList, save: saveList, hasSavedValue: hasList } = useUserSetting<string[] | null>("expense-category-list", null);
   const categories = useMemo(() => {
+    if (hasList && savedList) return savedList;
     const out = [...BUILT_IN_CATEGORIES];
-    for (const c of customCategories) if (!out.some((x) => x.toLowerCase() === c.toLowerCase())) out.push(c);
+    for (const c of legacyCustom) if (!out.some((x) => x.toLowerCase() === c.toLowerCase())) out.push(c);
     return out;
-  }, [customCategories]);
+  }, [hasList, savedList, legacyCustom]);
+  // Every category can now be removed or renamed
+  const customCategories = categories;
 
   const addCategory = (raw: string): string | null => {
     const name = raw.trim().replace(/\s+/g, " ");
@@ -109,14 +115,55 @@ function ExpensesPage() {
     }
     const existing = categories.find((c) => c.toLowerCase() === name.toLowerCase());
     if (existing) return existing;
-    saveCustomCategories([...customCategories, name]);
+    saveList([...categories, name]);
     toast.success(`Category "${name}" added`);
     return name;
   };
 
+  /** Budgets (monthly and weekly) follow a renamed or deleted category. */
+  const moveBudgets = (from: string, to: string | null) => {
+    const shift = (b: Record<string, number>) => {
+      if (!(from in b)) return null;
+      const next = { ...b };
+      const v = next[from];
+      delete next[from];
+      if (to) next[to] = (next[to] ?? 0) + v;
+      return next;
+    };
+    const m = shift(categoryBudgets);
+    if (m) upsertBudgets.mutate(m);
+    const w = shift(weeklyRaw);
+    if (w) saveWeeklyBudgets(w);
+  };
+
   const removeCategory = (name: string) => {
-    saveCustomCategories(customCategories.filter((c) => c !== name));
-    toast.success(`Category "${name}" removed — past expenses keep their label`);
+    saveList(categories.filter((c) => c !== name));
+    moveBudgets(name, null);
+    toast.success(`Category "${name}" deleted. Past expenses keep their label.`);
+  };
+
+  const renameCategory = async (from: string, raw: string): Promise<string | null> => {
+    const to = raw.trim().replace(/\s+/g, " ");
+    if (!to || to === from) return from;
+    if (to.length > 40) {
+      toast.error("Keep category names under 40 characters");
+      return null;
+    }
+    if (categories.some((c) => c !== from && c.toLowerCase() === to.toLowerCase())) {
+      toast.error(`You already have a category called "${to}"`);
+      return null;
+    }
+    saveList(categories.map((c) => (c === from ? to : c)));
+    moveBudgets(from, to);
+    // Move past expenses and planned purchases to the new name
+    const exps = expenses.filter((e) => e.category === from);
+    const buys = plannedPurchases.filter((p) => p.category === from);
+    await Promise.all([
+      ...exps.map((e) => updateExpense.mutateAsync({ id: e.id, patch: { category: to } }).catch(() => {})),
+      ...buys.map((b) => updatePurchase.mutateAsync({ id: b.id, patch: { category: to } }).catch(() => {})),
+    ]);
+    toast.success(`Renamed to "${to}"${exps.length ? ` · ${exps.length} expense${exps.length === 1 ? "" : "s"} updated` : ""}`);
+    return to;
   };
 
   const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
@@ -179,7 +226,7 @@ function ExpensesPage() {
   ];
 
   return (
-    <ExpenseUiCtx.Provider value={{ categories, customCategories, addCategory, removeCategory, onEdit: setEditingExpense }}>
+    <ExpenseUiCtx.Provider value={{ categories, customCategories, addCategory, removeCategory, renameCategory, onEdit: setEditingExpense }}>
     <div className="mx-auto max-w-6xl px-3 sm:px-6 py-3 sm:py-10">
       <header className="mb-4 sm:mb-8 flex flex-wrap items-center justify-between gap-4 sm:gap-6">
         <h1 className="mt-1.5 sm:mt-3 font-display text-xl sm:text-3xl font-semibold text-foreground">Expenses</h1>
@@ -1170,7 +1217,41 @@ function PlannedTab({
   const [name, setName] = useState("");
   const [price, setPrice] = useState("");
   const [cat, setCat] = useState("Shopping");
-  const { categories } = useExpenseUi();
+  const { categories, addCategory, removeCategory, renameCategory } = useExpenseUi();
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [renameText, setRenameText] = useState("");
+  const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+  const [newCat, setNewCat] = useState("");
+
+  const finishRename = async (from: string) => {
+    const to = await renameCategory(from, renameText);
+    if (!to) return;
+    if (to !== from) {
+      setDraft((d) => {
+        const next = { ...d, [to]: d[from] ?? "" };
+        delete next[from];
+        return next;
+      });
+    }
+    setRenaming(null);
+  };
+  const deleteCat = (c: string) => {
+    removeCategory(c);
+    setDraft((d) => {
+      const next = { ...d };
+      delete next[c];
+      return next;
+    });
+    setConfirmDelete(null);
+  };
+  const addCat = (e: React.FormEvent) => {
+    e.preventDefault();
+    const made = addCategory(newCat);
+    if (made) {
+      setDraft((d) => ({ ...d, [made]: d[made] ?? "" }));
+      setNewCat("");
+    }
+  };
   // Every category the user can budget: built-in + their own + any that already has a budget
   const budgetCategories = useMemo(() => {
     const out = [...categories];
@@ -1259,11 +1340,64 @@ function PlannedTab({
             )}
             <div className="divide-y divide-white/5">
               {budgetCategories.map((c) => (
-                <div key={c} className="flex items-center justify-between gap-3 py-2">
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium text-foreground">{c}</p>
-                    <p className="text-[11px] text-muted-foreground">Spent this {isWeek ? "week" : "month"}: {money(spentByCategory[c] ?? 0, 0)}</p>
+                <div key={c} className="group flex items-center justify-between gap-3 py-2">
+                  {renaming === c ? (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        void finishRename(c);
+                      }}
+                      className="flex min-w-0 flex-1 items-center gap-1"
+                    >
+                      <Input
+                        autoFocus
+                        value={renameText}
+                        maxLength={40}
+                        onChange={(e) => setRenameText(e.target.value)}
+                        onKeyDown={(e) => e.key === "Escape" && setRenaming(null)}
+                        className="h-8 min-w-0 flex-1 text-sm"
+                        aria-label={`New name for ${c}`}
+                      />
+                      <button type="submit" className="rounded-md p-1.5 text-primary hover:bg-primary/10" aria-label="Save name">
+                        <Check className="h-4 w-4" />
+                      </button>
+                      <button type="button" onClick={() => setRenaming(null)} className="rounded-md p-1.5 text-muted-foreground hover:text-foreground" aria-label="Cancel">
+                        <X className="h-4 w-4" />
+                      </button>
+                    </form>
+                  ) : confirmDelete === c ? (
+                    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-xs">
+                      <span className="text-foreground">Delete <strong>{c}</strong>? Its limit is removed; past expenses keep the label.</span>
+                      <button onClick={() => deleteCat(c)} className="rounded-md bg-destructive px-2 py-1 font-semibold text-destructive-foreground hover:bg-destructive/90">Delete</button>
+                      <button onClick={() => setConfirmDelete(null)} className="rounded-md px-2 py-1 text-muted-foreground hover:text-foreground">Cancel</button>
+                    </div>
+                  ) : (
+                  <div className="flex min-w-0 items-start gap-1">
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-medium text-foreground">{c}</p>
+                      <p className="text-[11px] text-muted-foreground">Spent this {isWeek ? "week" : "month"}: {money(spentByCategory[c] ?? 0, 0)}</p>
+                    </div>
+                    <div className="flex shrink-0 items-center opacity-100 transition sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100">
+                      <button
+                        onClick={() => { setRenaming(c); setRenameText(c); setConfirmDelete(null); }}
+                        className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+                        title={`Rename ${c}`}
+                        aria-label={`Rename ${c}`}
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        onClick={() => { setConfirmDelete(c); setRenaming(null); }}
+                        className="rounded-md p-1 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                        title={`Delete ${c}`}
+                        aria-label={`Delete ${c}`}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
                   </div>
+                  )}
+                  {renaming !== c && confirmDelete !== c && (
                   <div className="flex items-center gap-1.5">
                     <Input
                       type="number"
@@ -1277,9 +1411,23 @@ function PlannedTab({
                     />
                     <span className="text-[11px] text-muted-foreground">{CURRENCY}</span>
                   </div>
+                  )}
                 </div>
               ))}
             </div>
+            <form onSubmit={addCat} className="flex items-center gap-2">
+              <Input
+                value={newCat}
+                maxLength={40}
+                onChange={(e) => setNewCat(e.target.value)}
+                placeholder="New category, e.g. Gifts"
+                className="h-9 flex-1 text-sm"
+                aria-label="New category name"
+              />
+              <Button type="submit" size="sm" variant="outline" disabled={!newCat.trim()} className="h-9 gap-1 text-xs">
+                <Plus className="h-3.5 w-3.5" /> Add category
+              </Button>
+            </form>
             <div className="flex justify-end gap-2">
               <Button variant="outline" size="sm" onClick={() => setEditing(false)} className="h-9 text-xs">Cancel</Button>
               <Button size="sm" onClick={save} disabled={savingBudgets} className="h-9 text-xs">Save plan</Button>

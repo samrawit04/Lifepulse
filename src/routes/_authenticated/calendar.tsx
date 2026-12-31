@@ -10,6 +10,7 @@ import { TASK_CALENDAR_TAG, hasTag, type Item } from "@/lib/lifeos-types";
 import { cn } from "@/lib/utils";
 import { useUserSetting } from "@/hooks/use-user-setting";
 import { CALENDAR_KINDS_KEY, DEFAULT_KINDS, type EventKind } from "@/lib/calendar-kinds";
+import { ETHIOPIAN_MONTHS, ETHIOPIAN_MONTHS_LATIN, formatEthiopian, toEthiopian } from "@/lib/ethiopian-date";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -34,6 +35,8 @@ function CalendarPage() {
 
   const [view, setView] = useState<View>("month");
   const { value: kinds, save: saveKinds } = useUserSetting<EventKind[]>(CALENDAR_KINDS_KEY, DEFAULT_KINDS);
+  // Show Ethiopian dates in the month view (remembered on the account)
+  const { value: ethiopian, save: saveEthiopian } = useUserSetting<boolean>("calendar-ethiopian", false);
   const [cursor, setCursor] = useState(new Date());
   const [selectedDate, setSelectedDate] = useState<Date | null>(null);
   const [editing, setEditing] = useState<Item | null>(null);
@@ -88,13 +91,35 @@ function CalendarPage() {
             </TabsList>
           </Tabs>
 
+          {view === "month" && (
+            <button
+              type="button"
+              onClick={() => saveEthiopian(!ethiopian)}
+              aria-pressed={ethiopian}
+              title={ethiopian ? "Hide Ethiopian dates" : "Show Ethiopian dates"}
+              className={cn(
+                "h-9 rounded-xl border px-3 text-xs font-semibold transition",
+                ethiopian
+                  ? "border-primary/50 bg-primary/15 text-primary"
+                  : "border-white/10 bg-white/[0.03] text-muted-foreground hover:text-foreground [.light_&]:border-border"
+              )}
+            >
+              ዓ.ም
+            </button>
+          )}
+
           <div className="flex items-center gap-1 border border-white/10 rounded-xl bg-white/[0.03] p-0.5">
             <Button variant="ghost" size="icon" className="h-8 w-8 rounded-lg" onClick={() => shift(-1)}>
               <ChevronLeft className="h-4 w-4" />
             </Button>
-            <span className="px-2 text-xs font-semibold text-foreground">
+            <span className="flex flex-col items-center px-2 text-xs font-semibold leading-tight text-foreground">
               {view === "month"
-                ? format(cursor, "MMMM yyyy")
+                ? (
+                  <>
+                    {format(cursor, "MMMM yyyy")}
+                    {ethiopian && <span className="text-[10px] font-medium text-primary">{ethiopianMonthRange(cursor)}</span>}
+                  </>
+                )
                 : view === "week"
                   ? format(startOfWeek(cursor), "'Week of' MMM d")
                   : format(cursor, "EEEE, MMM d")}
@@ -121,7 +146,7 @@ function CalendarPage() {
 
       {view === "month" && (
         <div className="grid gap-3 lg:grid-cols-[1fr_220px]">
-          <MonthGrid cursor={cursor} eventsForDay={eventsForDay} folderColor={folderColor} onDayClick={openNew} onEventClick={setEditing} />
+          <MonthGrid cursor={cursor} ethiopian={ethiopian} eventsForDay={eventsForDay} folderColor={folderColor} onDayClick={openNew} onEventClick={setEditing} />
           <aside className="flex flex-col gap-3">
             <MonthNotes month={format(cursor, "yyyy-MM")} />
             <KindLegend kinds={kinds} onChange={saveKinds} />
@@ -255,9 +280,18 @@ const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const tileClass =
   "bg-[color-mix(in_oklab,var(--tile)_36%,transparent)] [.light_&]:bg-[var(--tile)]";
 
+/** e.g. "ታኅሣሥ – ጥር 2019" for the Ethiopian months a Gregorian month spans. */
+function ethiopianMonthRange(cursor: Date): string {
+  const a = toEthiopian(startOfMonth(cursor));
+  const b = toEthiopian(endOfMonth(cursor));
+  const name = (m: number) => ETHIOPIAN_MONTHS[m - 1];
+  if (a.year !== b.year) return `${name(a.month)} ${a.year} – ${name(b.month)} ${b.year}`;
+  return a.month === b.month ? `${name(a.month)} ${a.year}` : `${name(a.month)} – ${name(b.month)} ${a.year}`;
+}
+
 function MonthGrid({
-  cursor, eventsForDay, folderColor, onDayClick, onEventClick,
-}: { cursor: Date; eventsForDay: (d: Date) => Item[]; folderColor: (id: string | null) => string; onDayClick: (d: Date) => void; onEventClick: (i: Item) => void }) {
+  cursor, ethiopian = false, eventsForDay, folderColor, onDayClick, onEventClick,
+}: { cursor: Date; ethiopian?: boolean; eventsForDay: (d: Date) => Item[]; folderColor: (id: string | null) => string; onDayClick: (d: Date) => void; onEventClick: (i: Item) => void }) {
   const start = startOfWeek(startOfMonth(cursor));
   const end = endOfWeek(endOfMonth(cursor));
   const days: Date[] = [];
@@ -288,11 +322,13 @@ function MonthGrid({
           const today = isSameDay(d, new Date());
           const weekend = d.getDay() === 0 || d.getDay() === 6;
           const tile = evs.length ? colorOf(evs[0]) : DAY_COLOR;
+          const eth = ethiopian ? toEthiopian(d) : null;
           return (
             <button
               key={d.toISOString()}
               onClick={() => onDayClick(d)}
               style={inMonth ? ({ "--tile": tile } as React.CSSProperties) : undefined}
+              title={eth ? `${formatEthiopian(eth)} (${ETHIOPIAN_MONTHS_LATIN[eth.month - 1]})` : undefined}
               className={cn(
                 "relative flex min-h-[54px] flex-col rounded-lg p-1 text-left transition hover:brightness-110 sm:min-h-[92px] sm:rounded-xl sm:p-2",
                 inMonth
@@ -311,8 +347,26 @@ function MonthGrid({
                       : "text-foreground [.light_&]:text-neutral-900"
                 )}
               >
-                {format(d, "d")}
+                {eth ? eth.day : format(d, "d")}
+                {/* The first day of an Ethiopian month shows the month's name */}
+                {eth?.day === 1 && (
+                  <span className="ml-1 align-middle text-[9px] font-semibold text-primary sm:text-[10px]">
+                    {ETHIOPIAN_MONTHS[eth.month - 1]}
+                  </span>
+                )}
               </span>
+
+              {/* With Ethiopian dates on, the usual date sits small in the corner */}
+              {eth && (
+                <span
+                  className={cn(
+                    "pointer-events-none absolute bottom-1 right-1.5 text-[9px] font-semibold tabular-nums sm:bottom-1.5 sm:right-2 sm:text-[11px]",
+                    inMonth ? "text-foreground/55 [.light_&]:text-neutral-600" : "text-muted-foreground/40"
+                  )}
+                >
+                  {format(d, "d")}
+                </span>
+              )}
 
               {/* Desktop: event names */}
               <div className="mt-1 hidden min-w-0 space-y-0.5 sm:block">
