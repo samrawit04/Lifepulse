@@ -125,7 +125,12 @@ export function actionRules(folders: Folder[], kinds: EventKind[]): string {
 You can create sticky notes, notebook pages, tasks and calendar events with your tools.
 - Use them ONLY when the user asks you to make, save, note down, add, remind or schedule something, or clearly wants their idea kept.
   For normal questions, just answer.
-- The user reviews every item and presses Create, so suggest freely, but don't repeat items you suggested earlier in this chat.
+- The ONLY way to make something is to call one of these tools. Each call shows the user a card, and the item is created when they press Create.
+  So never say you "added", "saved" or "created" anything yourself. Say you've prepared it and they can press Create on the card below.
+  If you did not call a tool in this reply, don't claim anything was prepared.
+- If you can't do what they asked (for example deleting or changing existing items), say so plainly instead of pretending.
+- The user reviews every item and presses Create, so suggest freely, but don't repeat items you suggested earlier in this chat
+  unless they ask again (earlier cards may be gone after a reload).
 - Always also write a short, friendly reply (one or two sentences) saying what you prepared.
 - Pick the right kind: quick thought → sticky note; longer idea, plan or notes → notebook page (write the full content, well organised);
   an action to do → task; something at a set day and time → event.
